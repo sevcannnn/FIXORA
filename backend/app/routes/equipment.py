@@ -1,25 +1,31 @@
-from fastapi import APIRouter
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Equipment
+from app.schemas import EquipmentCreate, EquipmentResponse
 
 router = APIRouter(
     prefix="/equipment",
     tags=["Equipment"]
 )
 
-# Müvəqqəti yaddaş
-equipment_list = []
+
+@router.get("/", response_model=list[EquipmentResponse])
+def get_equipment(db: Session = Depends(get_db)):
+    return db.query(Equipment).all()
 
 
-@router.post("/")
-def add_equipment(equipment: dict):
-    equipment["id"] = len(equipment_list) + 1
-    equipment_list.append(equipment)
+@router.post("/", response_model=EquipmentResponse)
+def add_equipment(
+    equipment: EquipmentCreate,
+    db: Session = Depends(get_db)
+):
+    new_equipment = Equipment(**equipment.model_dump())
 
-    return {
-        "message": "Equipment added successfully",
-        "equipment": equipment
-    }
+    db.add(new_equipment)
+    db.commit()
+    db.refresh(new_equipment)
 
-
-@router.get("/")
-def get_equipment():
-    return equipment_list
+    return new_equipment

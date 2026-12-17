@@ -1,5 +1,6 @@
+
 from fastapi import FastAPI
-from backend.app.routes.equipment import router as equipment_router
+from app.routes.equipment import router as equipment_router
 
 app = FastAPI(
     title="Fixora",
