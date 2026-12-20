@@ -4,7 +4,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import jwt
+from jose import jwt, JWTError
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
@@ -31,11 +31,16 @@ password_context = CryptContext(
     deprecated="auto"
 )
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+oauth2_scheme = OAuth2PasswordBearer(
+    tokenUrl="/auth/login"
+)
 
 
 def verify_password(plain_password: str, hashed_password: str):
-    return password_context.verify(plain_password, hashed_password)
+    return password_context.verify(
+        plain_password,
+        hashed_password
+    )
 
 
 def create_access_token(data: dict):
@@ -60,19 +65,22 @@ def login(
     db: Session = Depends(get_db)
 ):
     user = db.query(User).filter(
-        User.email == payload.email
+        User.username == payload.username
     ).first()
 
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email və ya şifrə yanlışdır"
+            detail="İstifadəçi adı və ya şifrə yanlışdır"
         )
 
-    if not verify_password(payload.password, user.password_hash):
+    if not verify_password(
+        payload.password,
+        user.password_hash
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email və ya şifrə yanlışdır"
+            detail="İstifadəçi adı və ya şifrə yanlışdır"
         )
 
     token = create_access_token({
@@ -110,7 +118,7 @@ def get_current_user(
         if user_id is None:
             raise credentials_exception
 
-    except Exception:
+    except (JWTError, ValueError):
         raise credentials_exception
 
     user = db.query(User).filter(
@@ -133,4 +141,3 @@ def require_admin(
         )
 
     return current_user
-
