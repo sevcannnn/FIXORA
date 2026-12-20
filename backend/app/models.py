@@ -1,3 +1,4 @@
+
 from sqlalchemy import (
     BigInteger,
     Column,
@@ -33,4 +34,23 @@ class Equipment(Base):
         server_default=text("gen_random_uuid()"),
     )
     created_at = Column(DateTime, server_default=func.now())
-    category_id = Column(BigInteger, ForeignKey("categories.category_id"))
+    category_id = Column(
+        BigInteger,
+        ForeignKey("categories.category_id")
+    )
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    user_id = Column(BigInteger, primary_key=True, index=True)
+    company_id = Column(
+        BigInteger,
+        ForeignKey("companies.company_id"),
+        nullable=False,
+    )
+    full_name = Column(String(150), nullable=False)
+    email = Column(String(150), unique=True, nullable=False, index=True)
+    password_hash = Column(String, nullable=False)
+    role = Column(String(30), nullable=False, default="user")
+    created_at = Column(DateTime, server_default=func.now())
