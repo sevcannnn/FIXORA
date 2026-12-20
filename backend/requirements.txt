@@ -5,3 +5,5 @@ sqlalchemy
 psycopg2-binary
 python-dotenv
 qrcode[pil]
+python-jose[cryptography]
+passlib[bcrypt]

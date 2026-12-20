@@ -1,0 +1,21 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: fixora-backend
+    network_mode: host
+    volumes:
+      - ./backend/.env:/app/backend/.env:ro
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: http://100.106.202.118:8001
+    container_name: fixora-frontend
+    ports:
+      - "5173:80"
+    restart: unless-stopped

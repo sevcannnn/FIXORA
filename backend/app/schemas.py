@@ -40,3 +40,24 @@ class EquipmentResponse(BaseModel):
     category_id: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class LoginRequest(BaseModel):
+    company_id: int
+    email: str
+    password: str
+
+
+class UserResponse(BaseModel):
+    user_id: int
+    company_id: int
+    full_name: str
+    email: str
+    role: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
