@@ -1,63 +1,35 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 
-const API_BASE =
-  (typeof import.meta !== "undefined" &&
-    import.meta.env &&
-    import.meta.env.VITE_API_URL) ||
-  "";
+import { useEffect, useMemo, useState } from "react";
 
-const FALLBACK_EQUIPMENT = [
-  {
-    id: 1,
-    companyId: 1,
-    name: "HVAC Kompressor #04",
-    model: "Carrier 30XA",
-    serialNumber: "SN-HVAC-04",
-    code: "QR-HVAC-04",
-    location: "Otel · 3-cü mərtəbə",
-    status: "Aktiv",
-    lastMaintenance: "2026-11-18",
-  },
-  {
-    id: 2,
-    companyId: 1,
-    name: "CNC Freze Dəzgahı",
-    model: "Haas VF-2",
-    serialNumber: "SN-CNC-02",
-    code: "QR-CNC-02",
-    location: "Zavod · Sex B",
-    status: "Təmirdə",
-    lastMaintenance: "2026-12-09",
-  },
-  {
-    id: 3,
-    companyId: 1,
-    name: "MRT Soyutma Bloku",
-    model: "Siemens Chiller",
-    serialNumber: "SN-MED-11",
-    code: "QR-MED-11",
-    location: "Klinika · Radiologiya",
-    status: "Aktiv",
-    lastMaintenance: "2026-12-01",
-  },
-  {
-    id: 4,
-    companyId: 1,
-    name: "Sənaye Generatoru 250kVA",
-    model: "Cummins C250D5",
-    serialNumber: "SN-GEN-01",
-    code: "QR-GEN-01",
-    location: "Əsas Blok · Zirzəmi",
-    status: "Nasaz",
-    lastMaintenance: "2026-10-27",
-  },
-];
+const API_BASE = import.meta.env.VITE_API_URL || "";
+
+async function apiRequest(path, options = {}, token = "") {
+  if (!API_BASE) throw new Error("API ünvanı təyin edilməyib.");
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+  });
+
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(message || `Server xətası: ${response.status}`);
+  }
+
+  if (response.status === 204) return null;
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
 
 function statusFromApi(status) {
-  const s = String(status || "").toLowerCase();
-  if (s === "active" || s === "aktiv") return "Aktiv";
-  if (s === "repair" || s === "maintenance" || s === "təmirdə") return "Təmirdə";
-  if (s === "faulty" || s === "broken" || s === "nasaz") return "Nasaz";
+  const value = String(status || "").toLowerCase();
+  if (["active", "aktiv"].includes(value)) return "Aktiv";
+  if (["maintenance", "repair", "təmirdə"].includes(value)) return "Təmirdə";
+  if (["broken", "faulty", "inactive", "nasaz"].includes(value)) return "Nasaz";
   return "Aktiv";
 }
 
@@ -67,1425 +39,852 @@ function statusToApi(status) {
   return "active";
 }
 
-function mapEquipmentFromApi(row) {
-  const qrText = row.qr_code ? String(row.qr_code) : `EQ-${row.asset_id}`;
+function mapEquipment(row) {
   return {
     id: row.asset_id,
     companyId: row.company_id,
-    name: row.asset_name,
+    name: row.asset_name || "",
     model: row.model || "",
-    serialNumber: row.serial_number,
-    code: qrText,
-    location: row.location,
+    serialNumber: row.serial_number || "",
+    code: row.qr_code ? String(row.qr_code) : `EQ-${row.asset_id}`,
+    location: row.location || "",
     status: statusFromApi(row.status),
-    lastMaintenance: row.created_at
-      ? String(row.created_at).slice(0, 10)
-      : row.purchase_date || new Date().toISOString().slice(0, 10),
+    image: row.image_url || "",
+    lastMaintenance: row.last_maintenance
+      ? String(row.last_maintenance).slice(0, 10)
+      : "—",
   };
 }
 
-async function fetchEquipmentList() {
-  if (!API_BASE) throw new Error("API disabled");
-  const res = await fetch(`${API_BASE}/equipment/`);
-  if (!res.ok) throw new Error(`GET /equipment failed: ${res.status}`);
-  const data = await res.json();
-  return Array.isArray(data) ? data.map(mapEquipmentFromApi) : [];
+async function getEquipment(token) {
+  const data = await apiRequest("/equipment/", {}, token);
+  return Array.isArray(data) ? data.map(mapEquipment) : [];
 }
 
-async function createEquipmentApi(payload) {
-  if (!API_BASE) throw new Error("API disabled");
+async function addEquipment(form, token) {
   const body = {
-    company_id: Number(payload.companyId) || 1,
-    asset_name: payload.name.trim(),
-    model: payload.model?.trim() || null,
-    serial_number:
-      payload.serialNumber?.trim() || payload.code.trim().toUpperCase(),
-    location: payload.location.trim() || "Əsas bina",
-    status: statusToApi(payload.status),
-    category_id: null,
+    company_id: Number(form.companyId) || 1,
+    asset_name: form.name.trim(),
+    model: form.model.trim() || null,
+    serial_number: form.serialNumber.trim(),
+    location: form.location.trim() || "Əsas bina",
+    status: statusToApi(form.status),
   };
 
-  const res = await fetch(`${API_BASE}/equipment/`, {
+  const result = await apiRequest("/equipment/", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`POST /equipment failed: ${res.status}`);
-  const created = await res.json();
-  return mapEquipmentFromApi(created);
+  }, token);
+
+  return mapEquipment(result);
 }
 
-async function updateEquipmentApi(id, payload) {
-  if (!API_BASE) throw new Error("API disabled");
+async function editEquipment(id, form, token) {
   const body = {
-    company_id: Number(payload.companyId) || 1,
-    asset_name: payload.name.trim(),
-    serial_number: payload.serialNumber?.trim() || null,
-    location: payload.location.trim() || "Əsas bina",
-    status: statusToApi(payload.status),
+    company_id: Number(form.companyId) || 1,
+    asset_name: form.name.trim(),
+    model: form.model.trim() || null,
+    serial_number: form.serialNumber.trim(),
+    location: form.location.trim() || "Əsas bina",
+    status: statusToApi(form.status),
   };
 
-  const res = await fetch(`${API_BASE}/equipment/${id}`, {
+  const result = await apiRequest(`/equipment/${id}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`PUT /equipment/${id} failed: ${res.status}`);
-  const updated = await res.json();
-  return mapEquipmentFromApi(updated);
+  }, token);
+
+  return mapEquipment(result);
 }
 
-async function deleteEquipmentApi(id) {
-  if (!API_BASE) throw new Error("API disabled");
-  const res = await fetch(`${API_BASE}/equipment/${id}`, {
-    method: "DELETE",
-  });
-  if (!res.ok) throw new Error(`DELETE /equipment/${id} failed: ${res.status}`);
+async function removeEquipment(id, token) {
+  return apiRequest(`/equipment/${id}`, { method: "DELETE" }, token);
 }
 
-const STYLES = `
-  .fx2-app {
-    min-height: 100vh;
-    width: 100%;
-    background: #f4f7f8;
-    color: #0f172a;
-    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .fx2-nav-wrap {
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    background: rgba(255, 255, 255, 0.94);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid #dbe4e8;
-  }
-
-  .fx2-topbar {
-    max-width: 1480px;
-    margin: 0 auto;
-    min-height: 64px;
-    padding: 8px 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-
-  .fx2-brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .fx2-logo-svg {
-    flex-shrink: 0;
-    display: block;
-  }
-
-  .fx2-brand-name {
-    font-size: 15px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    color: #0f172a;
-  }
-
-  .fx2-tabs {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    background: #eef3f5;
-    padding: 4px;
-    border-radius: 10px;
-    border: 1px solid #dce5e9;
-    flex-wrap: wrap;
-  }
-
-  .fx2-tab {
-    padding: 6px 12px;
-    border-radius: 7px;
-    border: none;
-    background: transparent;
-    color: #475569;
-    font-size: 12.5px;
-    font-weight: 500;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: all 0.15s ease;
-  }
-
-  .fx2-tab:hover {
-    color: #0f172a;
-  }
-
-  .fx2-tab.active {
-    background: #ffffff;
-    color: #0f766e;
-    font-weight: 600;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
-  }
-
-  .fx2-top-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .fx2-search {
-    width: 190px;
-    height: 36px;
-    padding: 0 12px;
-    border-radius: 8px;
-    border: 1px solid #cbd5e1;
-    background: #f8fafc;
-    font-size: 13px;
-    color: #0f172a;
-    outline: none;
-  }
-
-  .fx2-search:focus {
-    border-color: #0f766e;
-    background: #ffffff;
-  }
-
-  .fx2-btn {
-    height: 36px;
-    padding: 0 15px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    border: 1px solid transparent;
-    white-space: nowrap;
-  }
-
-  .fx2-btn-primary {
-    background: #0f766e;
-    color: #ffffff;
-  }
-
-  .fx2-btn-primary:hover {
-    background: #115e59;
-  }
-
-  .fx2-btn-ghost {
-    background: #ffffff;
-    border-color: #cbd5e1;
-    color: #334155;
-  }
-
-  .fx2-btn-sm {
-    height: 28px;
-    padding: 0 9px;
-    border-radius: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
-    color: #0f172a;
-  }
-
-  .fx2-btn-sm:hover {
-    background: #f8fafc;
-  }
-
-  .fx2-btn-del {
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 6px;
-    background: #fff1f2;
-    border: 1px solid #fecdd3;
-    color: #be123c;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .fx2-row-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  .fx2-filters {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 14px;
-  }
-
-  .fx2-filter-btn {
-    padding: 5px 11px;
-    border-radius: 999px;
-    border: 1px solid #cbd5e1;
-    background: #ffffff;
-    color: #475569;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .fx2-filter-btn.active {
-    background: #0f766e;
-    border-color: #0f766e;
-    color: #ffffff;
-  }
-
-  .fx2-container {
-    max-width: 1480px;
-    margin: 0 auto;
-    padding: 26px 28px 48px;
-    display: grid;
-    grid-template-columns: 1fr 330px;
-    gap: 24px;
-    align-items: start;
-  }
-
-  .fx2-main {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    min-width: 0;
-  }
-
-  .fx2-hero {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px;
-    padding-bottom: 6px;
-  }
-
-  .fx2-hero h1 {
-    margin: 0;
-    font-size: 26px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    color: #0f172a;
-  }
-
-  .fx2-hero p {
-    margin: 4px 0 0;
-    font-size: 13.5px;
-    color: #64748b;
-  }
-
-  .fx2-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: #f0fdfa;
-    border: 1px solid #99f6e4;
-    color: #0f766e;
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .fx2-chip-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #0d9488;
-  }
-
-  .fx2-card {
-    background: #ffffff;
-    border: 1px solid #dbe4e8;
-    border-radius: 14px;
-    padding: 20px;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  }
-
-  .fx2-card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 16px;
-    gap: 10px;
-  }
-
-  .fx2-card-title {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 700;
-    color: #0f172a;
-  }
-
-  .fx2-card-sub {
-    font-size: 12px;
-    color: #64748b;
-  }
-
-  .fx2-bento {
-    display: grid;
-    grid-template-columns: 1.35fr 1fr 1fr;
-    gap: 16px;
-  }
-
-  .fx2-kpi-dark {
-    background: linear-gradient(145deg, #0f766e 0%, #0369a1 100%);
-    color: #ffffff;
-    border-color: #0f766e;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-  }
-
-  .fx2-kpi-label {
-    font-size: 12px;
-    font-weight: 600;
-    color: #64748b;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  .fx2-kpi-dark .fx2-kpi-label {
-    color: #ccfbf1;
-  }
-
-  .fx2-kpi-num {
-    font-size: 34px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    margin-top: 10px;
-  }
-
-  .fx2-kpi-foot {
-    margin-top: 10px;
-    font-size: 12.5px;
-    color: #64748b;
-  }
-
-  .fx2-kpi-dark .fx2-kpi-foot {
-    color: #e0f2fe;
-  }
-
-  .fx2-bars {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 12px;
-    height: 165px;
-    align-items: end;
-    padding-top: 12px;
-  }
-
-  .fx2-bar-col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-    height: 100%;
-    gap: 8px;
-  }
-
-  .fx2-bar-val {
-    font-size: 11px;
-    font-weight: 600;
-    color: #64748b;
-  }
-
-  .fx2-bar-track {
-    width: 100%;
-    max-width: 34px;
-    background: #e2ecee;
-    border-radius: 6px;
-    display: flex;
-    align-items: flex-end;
-    overflow: hidden;
-  }
-
-  .fx2-bar-fill {
-    width: 100%;
-    background: #0284c7;
-    border-radius: 6px;
-    transition: height 0.2s;
-  }
-
-  .fx2-bar-fill.peak {
-    background: #0f766e;
-  }
-
-  .fx2-bar-day {
-    font-size: 12px;
-    font-weight: 600;
-    color: #475569;
-  }
-
-  .fx2-table-wrap {
-    overflow-x: auto;
-  }
-
-  .fx2-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-  }
-
-  .fx2-table th {
-    text-align: left;
-    padding: 10px 12px;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #64748b;
-    border-bottom: 1px solid #dbe4e8;
-  }
-
-  .fx2-table td {
-    padding: 13px 12px;
-    border-bottom: 1px solid #f1f5f9;
-    color: #1e293b;
-  }
-
-  .fx2-table tbody tr:last-child td {
-    border-bottom: none;
-  }
-
-  .fx2-table tbody tr:hover {
-    background: #f8fafc;
-  }
-
-  .fx2-code {
-    font-family: ui-monospace, Consolas, monospace;
-    font-size: 12px;
-    background: #f0f9ff;
-    border: 1px solid #bae6fd;
-    padding: 3px 7px;
-    border-radius: 6px;
-    color: #0369a1;
-    max-width: 165px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    display: inline-block;
-  }
-
-  .fx2-code-btn {
-    cursor: pointer;
-  }
-
-  .fx2-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-
-  .pill-ok { background: #ecfdf5; color: #047857; }
-  .pill-warn { background: #fffbeb; color: #b45309; }
-  .pill-bad { background: #fff1f2; color: #be123c; }
-
-  .fx2-rail {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    position: sticky;
-    top: 96px;
-  }
-
-  .fx2-feed {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .fx2-feed li {
-    padding: 11px 12px;
-    border-radius: 10px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    font-size: 12.5px;
-    line-height: 1.45;
-  }
-
-  .fx2-feed-time {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    color: #64748b;
-  }
-
-  .fx2-staff-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 0;
-    border-bottom: 1px solid #f1f5f9;
-    font-size: 13px;
-  }
-
-  .fx2-staff-row:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-
-  .fx2-avatar {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: #e6f4f1;
-    color: #0f766e;
-    font-size: 11.5px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .fx2-staff-info {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .fx2-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 23, 42, 0.45);
-    backdrop-filter: blur(2px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    z-index: 100;
-  }
-
-  .fx2-modal {
-    width: 100%;
-    max-width: 450px;
-    background: #ffffff;
-    border-radius: 14px;
-    padding: 22px;
-    box-shadow: 0 24px 50px rgba(15, 23, 42, 0.2);
-    border: 1px solid #dbe4e8;
-  }
-
-  .fx2-field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin-top: 11px;
-  }
-
-  .fx2-field label {
-    font-size: 12px;
-    font-weight: 600;
-    color: #334155;
-  }
-
-  .fx2-field input,
-  .fx2-field select {
-    height: 38px;
-    padding: 0 12px;
-    border-radius: 8px;
-    border: 1px solid #cbd5e1;
-    font-size: 13.5px;
-  }
-
-  .fx2-modal-foot {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 18px;
-  }
-
-  .fx2-qr-box {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    padding: 18px;
-    margin-top: 14px;
-    border-radius: 12px;
-    background: #f8fafc;
-    border: 1px solid #dbe4e8;
-  }
-
-  @media (max-width: 1120px) {
-    .fx2-container {
-      grid-template-columns: 1fr;
-    }
-    .fx2-rail {
-      position: static;
-    }
-  }
-
-  @media (max-width: 820px) {
-    .fx2-bento {
-      grid-template-columns: 1fr;
-    }
-    .fx2-container {
-      padding: 18px 16px 40px;
-    }
-  }
+const WEEKLY = [
+  { day: "B.e", count: 4, jobs: "4 texniki baxış" },
+  { day: "Ç.a", count: 7, jobs: "7 texniki baxış" },
+  { day: "Ç", count: 5, jobs: "5 texniki baxış" },
+  { day: "C.a", count: 9, jobs: "9 texniki baxış" },
+  { day: "C", count: 6, jobs: "6 texniki baxış" },
+  { day: "Ş", count: 3, jobs: "3 texniki baxış" },
+  { day: "B", count: 2, jobs: "2 texniki baxış" },
+];
+
+const SAMPLE_REQUESTS = [
+  { id: "REQ-104", equipment: "CNC Freze Dəzgahı", priority: "Yüksək", status: "Təmirdə", date: "2026-12-19" },
+  { id: "REQ-105", equipment: "Sənaye Generatoru", priority: "Kritik", status: "Gözləyir", date: "2026-12-20" },
+  { id: "REQ-106", equipment: "HVAC Kompressor", priority: "Orta", status: "Tamamlandı", date: "2026-12-15" },
+];
+
+const SAMPLE_STAFF = [
+  { name: "Rəşad Əliyev", role: "Baş texnik", phone: "+994 50 000 00 01", room: "Texniki otaq 101" },
+  { name: "Leyla Məmmədova", role: "HVAC mühəndisi", phone: "+994 50 000 00 02", room: "Texniki otaq 102" },
+  { name: "Tural Hüseynov", role: "Elektrik ustası", phone: "+994 50 000 00 03", room: "Texniki otaq 103" },
+];
+
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,Arial,sans-serif;background:#f4f7f8;color:#172033}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.fx{min-height:100vh;background:#f4f7f8}
+.fx-login{min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr;background:white}
+.fx-login-side{background:linear-gradient(145deg,#073d3b,#0f766e 65%,#0e7490);color:white;padding:70px;display:flex;flex-direction:column;justify-content:space-between}
+.fx-login-side h1{font-size:48px;line-height:1.15;margin:0 0 18px}
+.fx-login-side p{color:#d1fae5;line-height:1.8;max-width:500px}
+.fx-login-main{display:flex;align-items:center;justify-content:center;padding:30px}
+.fx-login-card{width:100%;max-width:410px}
+.fx-brand{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:800;letter-spacing:2px}
+.fx-mark{width:39px;height:39px;border-radius:12px;background:#0f766e;color:white;display:grid;place-items:center;font-size:22px}
+.fx-login-card h2{font-size:29px;margin:0 0 8px}
+.fx-muted{color:#718096;font-size:13px;line-height:1.6}
+.fx-role{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:25px 0}
+.fx-role button{border:1px solid #dbe4e8;background:white;border-radius:10px;padding:14px;color:#475569}
+.fx-role button.selected{border:2px solid #0f766e;background:#f0fdfa;color:#0f766e;font-weight:700}
+.fx-field{display:flex;flex-direction:column;gap:7px;margin:14px 0}
+.fx-field label{font-size:12px;font-weight:700;color:#334155}
+.fx-field input,.fx-field select{width:100%;height:43px;border:1px solid #d5dee3;border-radius:9px;padding:0 12px;outline:none;background:white}
+.fx-field input:focus,.fx-field select:focus{border-color:#0f766e}
+.fx-btn{border:0;border-radius:9px;padding:11px 16px;font-weight:700;font-size:13px}
+.fx-primary{background:#0f766e;color:white}
+.fx-primary:hover{background:#115e59}
+.fx-light{background:white;border:1px solid #dbe4e8;color:#334155}
+.fx-danger{background:#fff1f2;border:1px solid #fecdd3;color:#be123c}
+.fx-block{width:100%;margin-top:12px;height:45px}
+.fx-error{background:#fff1f2;border:1px solid #fecdd3;color:#be123c;border-radius:9px;padding:11px;font-size:12px;margin:12px 0}
+.fx-nav{background:white;border-bottom:1px solid #e2e8f0;position:sticky;top:0;z-index:10}
+.fx-nav-inner{max-width:1500px;margin:auto;padding:12px 25px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.fx-nav-links{display:flex;gap:5px;flex-wrap:wrap}
+.fx-nav-links button{border:0;background:transparent;padding:10px 12px;border-radius:8px;color:#64748b;font-size:12px}
+.fx-nav-links button.active{background:#e8f5f2;color:#0f766e;font-weight:700}
+.fx-user{display:flex;align-items:center;gap:10px;font-size:12px}
+.fx-avatar{width:34px;height:34px;border-radius:50%;background:#d9f2ed;color:#0f766e;display:grid;place-items:center;font-weight:800}
+.fx-layout{max-width:1500px;margin:auto;padding:28px;display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px}
+.fx-main{min-width:0;display:flex;flex-direction:column;gap:20px}
+.fx-hero{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.fx-hero h1{font-size:27px;margin:0 0 6px}
+.fx-hero p{font-size:13px;color:#718096;margin:0}
+.fx-online{padding:8px 12px;border-radius:30px;background:#e7f8f1;color:#047857;font-size:11px;font-weight:700}
+.fx-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+.fx-card{background:white;border:1px solid #e1e8eb;border-radius:14px;padding:19px;min-width:0;box-shadow:0 2px 5px #0f172a08}
+.fx-stat{min-height:125px}
+.fx-stat.dark{background:linear-gradient(140deg,#0f766e,#0369a1);color:white;border:0}
+.fx-stat-label{font-size:12px;color:#718096;font-weight:600}
+.fx-stat.dark .fx-stat-label{color:#ccfbf1}
+.fx-stat-number{font-size:34px;font-weight:800;margin-top:12px}
+.fx-stat-note{font-size:11px;color:#718096;margin-top:6px}
+.fx-stat.dark .fx-stat-note{color:#d1fae5}
+.fx-card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.fx-card-head h2{font-size:15px;margin:0}
+.fx-small{font-size:11px;color:#94a3b8}
+.fx-bars{height:180px;display:grid;grid-template-columns:repeat(7,1fr);gap:13px;align-items:end;padding-top:12px}
+.fx-bar{display:flex;flex-direction:column;align-items:center;justify-content:end;height:100%;gap:8px}
+.fx-bar-track{height:125px;width:100%;max-width:36px;background:#e7eff0;border-radius:7px;display:flex;align-items:end;overflow:hidden}
+.fx-bar-fill{width:100%;background:#0f766e;border-radius:7px 7px 0 0}
+.fx-bar span{font-size:11px;color:#64748b}
+.fx-table-wrap{overflow-x:auto}
+.fx-table{border-collapse:collapse;width:100%;font-size:12px;min-width:650px}
+.fx-table th{text-align:left;color:#94a3b8;font-size:10px;padding:12px;border-bottom:1px solid #e2e8f0}
+.fx-table td{padding:13px 12px;border-bottom:1px solid #f1f5f9}
+.fx-table tr:hover td{background:#f8fafc}
+.fx-pill{padding:5px 9px;border-radius:30px;font-size:10px;font-weight:700;white-space:nowrap}
+.ok{background:#e8f8ef;color:#047857}.warn{background:#fff7e6;color:#b45309}.bad{background:#fff0f1;color:#be123c}
+.fx-code{font-family:monospace;background:#eff8ff;color:#0369a1;padding:5px 7px;border-radius:6px;font-size:11px;border:0}
+.fx-actions{display:flex;gap:5px;flex-wrap:wrap}
+.fx-actions button{font-size:10px;padding:6px 8px;border-radius:6px}
+.fx-search{height:38px;border:1px solid #dbe4e8;border-radius:8px;padding:0 12px;min-width:210px}
+.fx-filters{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:15px}
+.fx-filter{border:1px solid #dbe4e8;background:white;color:#64748b;border-radius:30px;padding:7px 12px;font-size:11px}
+.fx-filter.active{background:#0f766e;color:white;border-color:#0f766e}
+.fx-rail{display:flex;flex-direction:column;gap:18px}
+.fx-feed{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.fx-feed li{background:#f8fafc;border:1px solid #edf1f3;padding:11px;border-radius:9px;font-size:11px;line-height:1.5}
+.fx-feed time{display:block;color:#94a3b8;margin-top:5px}
+.fx-person{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #f1f5f9;font-size:12px}
+.fx-person:last-child{border:0}
+.fx-backdrop{position:fixed;inset:0;background:#0f172a88;z-index:50;display:grid;place-items:center;padding:15px}
+.fx-modal{background:white;width:100%;max-width:470px;max-height:90vh;overflow:auto;border-radius:15px;padding:23px}
+.fx-modal h2{margin:0 0 8px;font-size:19px}
+.fx-modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.fx-empty{text-align:center;color:#94a3b8;padding:30px!important}
+.fx-equipment-image{width:42px;height:42px;border-radius:9px;object-fit:cover;background:#e8f1f2}
+.fx-notice{padding:13px;border-radius:9px;background:#fffbeb;color:#92400e;font-size:12px;line-height:1.6}
+@media(max-width:1050px){.fx-layout{grid-template-columns:1fr}.fx-rail{display:grid;grid-template-columns:1fr 1fr}}
+@media(max-width:750px){.fx-login{grid-template-columns:1fr}.fx-login-side{padding:35px;min-height:260px}.fx-login-side h1{font-size:34px}.fx-grid{grid-template-columns:1fr}.fx-layout{padding:15px}.fx-nav-inner{padding:12px}.fx-rail{grid-template-columns:1fr}.fx-search{min-width:0;width:100%}}
 `;
 
 const TABS = [
-  { id: "dashboard", label: "Ümumi baxış" },
-  { id: "equipment", label: "Avadanlıqlar" },
-  { id: "requests", label: "Sorğular" },
-  { id: "repairs", label: "Təmir" },
-  { id: "inspections", label: "Planlı baxış" },
-  { id: "staff", label: "Komanda" },
+  ["dashboard", "Ümumi baxış"],
+  ["equipment", "Avadanlıqlar"],
+  ["requests", "Sorğular və təmir"],
+  ["inspections", "Planlı baxış"],
+  ["staff", "Komanda"],
 ];
 
-const STATUS_FILTERS = ["Hamısı", "Aktiv", "Təmirdə", "Nasaz"];
-
-const INITIAL_REQUESTS = [
-  { id: "REQ-104", equipment: "CNC Freze Dəzgahı", reporter: "QR Skan · Sex B", priority: "Yüksək", status: "Təmirdə", date: "2026-12-19" },
-  { id: "REQ-105", equipment: "Sənaye Generatoru 250kVA", reporter: "Növbətçi mühəndis", priority: "Kritik", status: "Gözləyir", date: "2026-12-20" },
-  { id: "REQ-106", equipment: "HVAC Kompressor #04", reporter: "QR Skan · 3-cü mərtəbə", priority: "Orta", status: "Tamamlandı", date: "2026-12-15" },
-];
-
-const WEEKLY = [
-  { day: "B.e", count: 4 },
-  { day: "Ç.a", count: 7 },
-  { day: "Ç", count: 5 },
-  { day: "C.a", count: 9 },
-  { day: "C", count: 6 },
-  { day: "Ş", count: 3 },
-  { day: "B", count: 2 },
-];
-
-const INITIAL_LOGS = [
-  { id: 1, text: "QR-CNC-02 üçün yeni təmir sorğusu qəbul edildi.", time: "15 dəq əvvəl" },
-  { id: 2, text: "HVAC Kompressor #04 üzrə planlı baxış qeydə alındı.", time: "2 saat əvvəl" },
-  { id: 3, text: "MRT Soyutma Bloku statusu 'Aktiv' olaraq yeniləndi.", time: "Dünən" },
-];
-
-const INSPECTIONS = [
-  { id: 1, equipment: "MRT Soyutma Bloku", date: "2026-12-28", assignee: "Rəşad Əliyev", cycle: "Aylıq" },
-  { id: 2, equipment: "HVAC Kompressor #04", date: "2026-01-12", assignee: "Leyla Məmmədova", cycle: "Rüblük" },
-];
-
-const STAFF = [
-  { id: 1, name: "Rəşad Əliyev", initials: "RƏ", role: "Baş texnik", shift: "Gündüz", tasks: 2 },
-  { id: 2, name: "Leyla Məmmədova", initials: "LM", role: "HVAC mühəndisi", shift: "Növbəli", tasks: 1 },
-  { id: 3, name: "Tural Hüseynov", initials: "TH", role: "Elektrik ustası", shift: "Gecə", tasks: 3 },
-];
-
-function FixoraLogo() {
-  return (
-    <div className="fx2-brand">
-      <svg
-        className="fx2-logo-svg"
-        viewBox="0 0 36 36"
-        width="32"
-        height="32"
-        fill="none"
-        aria-label="Fixora loqosu"
-      >
-        <rect x="2" y="2" width="32" height="32" rx="9" fill="#0f766e" />
-        <path
-          d="M10 10H16M10 10V16M26 10H20M26 10V16M10 26H16M10 26V20M26 26H20M26 26V20"
-          stroke="#f0fdfa"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-        />
-        <circle cx="18" cy="18" r="3.4" fill="#99f6e4" />
-        <path
-          d="M18 11.5V13.8M18 22.2V24.5M11.5 18H13.8M22.2 18H24.5"
-          stroke="#f0fdfa"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="fx2-brand-name">FIXORA</span>
-    </div>
-  );
+function Pill({ status }) {
+  const cls = ["Aktiv", "Tamamlandı"].includes(status)
+    ? "ok"
+    : ["Təmirdə", "Gözləyir"].includes(status) ? "warn" : "bad";
+  return <span className={`fx-pill ${cls}`}>{status}</span>;
 }
 
-function QrMatrix({ code }) {
-  const cells = useMemo(() => {
-    const out = [];
-    let hash = 0;
-    for (let i = 0; i < code.length; i += 1) {
-      hash = (hash * 31 + code.charCodeAt(i)) % 1000003;
-    }
-    for (let r = 0; r < 7; r += 1) {
-      for (let c = 0; c < 7; c += 1) {
-        const isCorner =
-          (r < 2 && c < 2) || (r < 2 && c > 4) || (r > 4 && c < 2);
-        const bit = (hash + r * 13 + c * 7) % 2 === 0;
-        if (isCorner || bit) {
-          out.push(
-            <rect
-              key={`${r}-${c}`}
-              x={c * 14 + 4}
-              y={r * 14 + 4}
-              width="11"
-              height="11"
-              rx="2"
-              fill="#0f172a"
-            />
-          );
-        }
-      }
-    }
-    return out;
-  }, [code]);
-
+function Brand() {
   return (
-    <svg viewBox="0 0 106 106" width="156" height="156" aria-label={`${code} QR kodu`}>
-      <rect width="106" height="106" rx="10" fill="#ffffff" stroke="#cbd5e1" />
-      {cells}
-    </svg>
-  );
-}
-
-function StatusPill({ status }) {
-  const cls =
-    status === "Aktiv" || status === "Tamamlandı"
-      ? "pill-ok"
-      : status === "Təmirdə" || status === "Gözləyir"
-        ? "pill-warn"
-        : "pill-bad";
-  return <span className={`fx2-pill ${cls}`}>{status}</span>;
-}
-
-function RequestTable({ items }) {
-  return (
-    <div className="fx2-table-wrap">
-      <table className="fx2-table">
-        <thead>
-          <tr>
-            <th>Sorğu</th>
-            <th>Avadanlıq</th>
-            <th>Mənbə</th>
-            <th>Prioritet</th>
-            <th>Status</th>
-            <th>Tarix</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((r) => (
-            <tr key={r.id}>
-              <td><span className="fx2-code">{r.id}</span></td>
-              <td><strong>{r.equipment}</strong></td>
-              <td>{r.reporter}</td>
-              <td>{r.priority}</td>
-              <td><StatusPill status={r.status} /></td>
-              <td>{r.date}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="fx-brand">
+      <span className="fx-mark">F</span>
+      <span>FIXORA</span>
     </div>
   );
 }
 
 export default function App() {
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [roleChoice, setRoleChoice] = useState("admin");
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [logging, setLogging] = useState(false);
+
   const [tab, setTab] = useState("dashboard");
-  const [equipment, setEquipment] = useState(FALLBACK_EQUIPMENT);
+  const [equipment, setEquipment] = useState([]);
   const [apiConnected, setApiConnected] = useState(false);
-  const [requests] = useState(INITIAL_REQUESTS);
-  const [logs, setLogs] = useState(INITIAL_LOGS);
+  const [apiError, setApiError] = useState("");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("Hamısı");
-
-  const [modalMode, setModalMode] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [qrItem, setQrItem] = useState(null);
-  const [copiedCode, setCopiedCode] = useState("");
+  const [filter, setFilter] = useState("Hamısı");
+  const [modal, setModal] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
-  const searchRef = useRef(null);
+  const [selectedImage, setSelectedImage] = useState(null);
 
-  const [form, setForm] = useState({
+  const emptyForm = {
     companyId: "1",
     name: "",
+    model: "",
     serialNumber: "",
-    code: "",
     location: "",
     status: "Aktiv",
-  });
+  };
+  const [form, setForm] = useState(emptyForm);
+
+  const [logs, setLogs] = useState([
+    { text: "Fixora idarəetmə paneli başladıldı.", time: "İndi" },
+  ]);
+
+  const isAdmin = user?.role === "admin";
 
   useEffect(() => {
-    let active = true;
-    fetchEquipmentList()
-      .then((list) => {
-        if (!active) return;
-        setEquipment(list);
+    if (!loggedIn) return;
+    let alive = true;
+
+    getEquipment(token)
+      .then((items) => {
+        if (!alive) return;
+        setEquipment(items);
         setApiConnected(true);
+        setApiError("");
       })
-      .catch(() => {
-        if (!active) return;
+      .catch((error) => {
+        if (!alive) return;
         setApiConnected(false);
+        setApiError("Avadanlıq məlumatları bazadan yüklənmədi. Backend bağlantısını yoxlayın.");
+        console.error(error);
       });
-    return () => {
-      active = false;
-    };
-  }, []);
 
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        setModalMode(null);
-        setQrItem(null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    return () => { alive = false; };
+  }, [loggedIn, token]);
 
   const filteredEquipment = useMemo(() => {
     const q = search.trim().toLowerCase();
     return equipment.filter((item) => {
-      const matchesStatus = statusFilter === "Hamısı" || item.status === statusFilter;
-      if (!matchesStatus) return false;
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.code.toLowerCase().includes(q) ||
-        item.location.toLowerCase().includes(q) ||
-        (item.serialNumber || "").toLowerCase().includes(q)
+      if (filter !== "Hamısı" && item.status !== filter) return false;
+      return !q || [
+        item.name, item.model, item.serialNumber, item.code, item.location
+      ].some((value) => String(value || "").toLowerCase().includes(q));
+    });
+  }, [equipment, filter, search]);
+
+  const activeCount = equipment.filter((x) => x.status === "Aktiv").length;
+  const repairCount = equipment.filter((x) => x.status === "Təmirdə").length;
+  const faultyCount = equipment.filter((x) => x.status === "Nasaz").length;
+  const maxWeek = Math.max(...WEEKLY.map((x) => x.count));
+
+  async function handleLogin(event) {
+    event.preventDefault();
+    setLoginError("");
+    setLogging(true);
+
+    try {
+      const result = await apiRequest("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          username,
+          password,
+        }),
+      });
+
+      const receivedUser = result?.user || result;
+      const receivedToken = result?.access_token || result?.token;
+
+      if (!receivedToken || !receivedUser?.role) {
+        throw new Error("Backend gözlənilən login cavabını qaytarmadı.");
+      }
+
+      if (receivedUser.role !== roleChoice) {
+        throw new Error("Seçilmiş giriş növü hesabınızın roluna uyğun deyil.");
+      }
+
+      setToken(receivedToken);
+      setUser(receivedUser);
+      setLoggedIn(true);
+    } catch (error) {
+      setLoginError(
+        error.message.includes("Failed to fetch")
+          ? "Login API-yə qoşulmaq mümkün olmadı. Backend-də /auth/login endpoint-i yaradılmalıdır."
+          : error.message
       );
-    });
-  }, [equipment, search, statusFilter]);
-
-  const peak = Math.max(...WEEKLY.map((d) => d.count));
-  const activeReqCount = requests.filter((r) => r.status !== "Tamamlandı").length;
-  const repairCount = equipment.filter((e) => e.status === "Təmirdə").length;
-
-  function openAddModal() {
-    setEditingId(null);
-    setForm({
-      companyId: "1",
-      name: "",
-      serialNumber: "",
-      code: "",
-      location: "",
-      status: "Aktiv",
-    });
-    setModalMode("add");
+    } finally {
+      setLogging(false);
+    }
   }
 
-  function openEditModal(item) {
-    setEditingId(item.id);
+  function logout() {
+    setLoggedIn(false);
+    setUser(null);
+    setToken("");
+    setPassword("");
+    setTab("dashboard");
+    setEquipment([]);
+  }
+
+  function openAdd() {
+    setEditing(null);
+    setForm(emptyForm);
+    setApiError("");
+    setModal(true);
+  }
+
+  function openEdit(item) {
+    setEditing(item.id);
     setForm({
       companyId: String(item.companyId || 1),
       name: item.name,
-      serialNumber: item.serialNumber || item.code,
-      code: item.code,
-      location: item.location,
+      model: item.model || "",
+      serialNumber: item.serialNumber || "",
+      location: item.location || "",
       status: item.status,
     });
-    setModalMode("edit");
+    setApiError("");
+    setModal(true);
   }
 
-  async function handleSaveEquipment(e) {
-    e.preventDefault();
-    if (!form.name.trim()) return;
-    setSaving(true);
-
-    const normalizedCode = (form.serialNumber || form.code || `EQ-${Date.now()}`)
-      .trim()
-      .toUpperCase();
-
-    if (modalMode === "edit" && editingId !== null) {
-      const payload = {
-        companyId: Number(form.companyId) || 1,
-        name: form.name.trim(),
-        serialNumber: form.serialNumber.trim() || normalizedCode,
-        code: form.code.trim() || normalizedCode,
-        location: form.location.trim() || "Əsas bina",
-        status: form.status,
-      };
-
-      try {
-        const updated = await updateEquipmentApi(editingId, payload);
-        setEquipment((prev) =>
-          prev.map((row) => (row.id === editingId ? updated : row))
-        );
-        setApiConnected(true);
-        setLogs((prev) => [
-          { id: Date.now(), text: `${updated.name} bazada yeniləndi.`, time: "İndicə" },
-          ...prev,
-        ]);
-      } catch {
-        setEquipment((prev) =>
-          prev.map((row) => (row.id === editingId ? { ...row, ...payload } : row))
-        );
-        setLogs((prev) => [
-          { id: Date.now(), text: `${payload.name} (lokal) yeniləndi.`, time: "İndicə" },
-          ...prev,
-        ]);
-      } finally {
-        setSaving(false);
-        setModalMode(null);
-      }
+  async function saveEquipment(event) {
+    event.preventDefault();
+    if (!form.name.trim() || !form.serialNumber.trim()) {
+      setApiError("Avadanlığın adı və seriya nömrəsi mütləqdir.");
       return;
     }
 
+    setSaving(true);
+    setApiError("");
+
     try {
-      const created = await createEquipmentApi({
-        companyId: form.companyId,
-        name: form.name,
-        serialNumber: normalizedCode,
-        code: normalizedCode,
-        location: form.location,
-        status: form.status,
-      });
-      setEquipment((prev) => [created, ...prev]);
+      if (editing !== null) {
+        const updated = await editEquipment(editing, form, token);
+        setEquipment((old) => old.map((item) => item.id === editing ? updated : item));
+        setLogs((old) => [{ text: `${updated.name} məlumatları yeniləndi.`, time: "İndi" }, ...old]);
+      } else {
+        const created = await addEquipment(form, token);
+        setEquipment((old) => [created, ...old]);
+        setLogs((old) => [{ text: `${created.name} avadanlığı əlavə edildi.`, time: "İndi" }, ...old]);
+      }
+      setModal(false);
       setApiConnected(true);
-      setLogs((prev) => [
-        { id: Date.now(), text: `${created.name} bazaya əlavə edildi.`, time: "İndicə" },
-        ...prev,
-      ]);
-    } catch {
-      const localItem = {
-        id: Date.now(),
-        companyId: Number(form.companyId) || 1,
-        name: form.name.trim(),
-        serialNumber: normalizedCode,
-        code: normalizedCode,
-        location: form.location.trim() || "Əsas bina",
-        status: form.status,
-        lastMaintenance: new Date().toISOString().slice(0, 10),
-      };
-      setEquipment((prev) => [localItem, ...prev]);
-      setLogs((prev) => [
-        { id: Date.now(), text: `${localItem.name} (lokal) əlavə edildi.`, time: "İndicə" },
-        ...prev,
-      ]);
+    } catch (error) {
+      console.error(error);
+      setApiError(error.message || "Məlumat bazaya yazılmadı.");
     } finally {
       setSaving(false);
-      setModalMode(null);
     }
   }
 
-  async function deleteEquipment(id) {
-    const target = equipment.find((e) => e.id === id);
+  async function deleteItem(item) {
+    if (!window.confirm(`"${item.name}" avadanlığını silmək istəyirsiniz?`)) return;
     try {
-      await deleteEquipmentApi(id);
-      setEquipment((prev) => prev.filter((e) => e.id !== id));
-      setApiConnected(true);
-      if (target) {
-        setLogs((prev) => [
-          { id: Date.now(), text: `${target.name} bazadan silindi.`, time: "İndicə" },
-          ...prev,
-        ]);
-      }
-    } catch {
-      setEquipment((prev) => prev.filter((e) => e.id !== id));
-      if (target) {
-        setLogs((prev) => [
-          { id: Date.now(), text: `${target.name} siyahıdan silindi.`, time: "İndicə" },
-          ...prev,
-        ]);
-      }
+      await removeEquipment(item.id, token);
+      setEquipment((old) => old.filter((x) => x.id !== item.id));
+      setLogs((old) => [{ text: `${item.name} silindi.`, time: "İndi" }, ...old]);
+    } catch (error) {
+      window.alert("Silinmə baş tutmadı. Avadanlıq müraciət və ya təmir qeydləri ilə əlaqəli ola bilər.");
+      console.error(error);
     }
   }
 
-  function copyCode(code) {
-    navigator.clipboard?.writeText(code);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(""), 1600);
+  if (!loggedIn) {
+    return (
+      <div className="fx">
+        <style>{CSS}</style>
+        <div className="fx-login">
+          <section className="fx-login-side">
+            <Brand />
+            <div>
+              <h1>Avadanlıqlarınızın idarəsi artıq daha asandır.</h1>
+              <p>
+                Fixora müəssisələr üçün avadanlıq, texniki xidmət,
+                nasazlıq bildirişləri və təmir proseslərini vahid platformada
+                birləşdirir.
+              </p>
+            </div>
+            <span className="fx-small" style={{ color: "#d1fae5" }}>
+              FIXORA · EQUIPMENT MANAGEMENT
+            </span>
+          </section>
+
+          <section className="fx-login-main">
+            <div className="fx-login-card">
+              <Brand />
+              <div style={{ height: 35 }} />
+              <h2>Xoş gəlmisiniz!</h2>
+              <p className="fx-muted">Davam etmək üçün hesabınıza daxil olun.</p>
+
+              <div className="fx-role">
+                <button
+                  type="button"
+                  className={roleChoice === "admin" ? "selected" : ""}
+                  onClick={() => setRoleChoice("admin")}
+                >
+                  <div style={{ fontSize: 22 }}>♙</div>
+                  Admin
+                </button>
+                <button
+                  type="button"
+                  className={roleChoice === "user" ? "selected" : ""}
+                  onClick={() => setRoleChoice("user")}
+                >
+                  <div style={{ fontSize: 22 }}>♧</div>
+                  İstifadəçi
+                </button>
+              </div>
+
+              <form onSubmit={handleLogin}>
+                <div className="fx-field">
+                  <label>İstifadəçi adı</label>
+                  <input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="İstifadəçi adınızı daxil edin"
+                    required
+                  />
+                </div>
+                <div className="fx-field">
+                  <label>Şifrə</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Şifrənizi daxil edin"
+                    required
+                  />
+                </div>
+
+                {loginError && <div className="fx-error">{loginError}</div>}
+
+                <button className="fx-btn fx-primary fx-block" disabled={logging}>
+                  {logging ? "Yoxlanılır..." : "Daxil ol"}
+                </button>
+              </form>
+
+              <p className="fx-muted" style={{ marginTop: 20, textAlign: "center" }}>
+                Hesab məlumatları administrator tərəfindən təqdim edilir.
+              </p>
+            </div>
+          </section>
+        </div>
+      </div>
+    );
   }
 
-  const currentTab = TABS.find((t) => t.id === tab);
+  const currentTab = TABS.find((item) => item[0] === tab);
 
   return (
-    <div className="fx2-app">
-      <style>{STYLES}</style>
+    <div className="fx">
+      <style>{CSS}</style>
 
-      <div className="fx2-nav-wrap">
-        <header className="fx2-topbar">
-          <FixoraLogo />
+      <header className="fx-nav">
+        <div className="fx-nav-inner">
+          <Brand />
 
-          <nav className="fx2-tabs" aria-label="Əsas naviqasiya">
-            {TABS.map((item) => (
+          <nav className="fx-nav-links">
+            {TABS.filter(([id]) => isAdmin || ["dashboard", "equipment", "requests"].includes(id)).map(([id, label]) => (
               <button
-                key={item.id}
-                type="button"
-                className={`fx2-tab ${tab === item.id ? "active" : ""}`}
-                onClick={() => setTab(item.id)}
+                key={id}
+                className={tab === id ? "active" : ""}
+                onClick={() => setTab(id)}
               >
-                {item.label}
+                {label}
               </button>
             ))}
           </nav>
 
-          <div className="fx2-top-right">
-            <input
-              ref={searchRef}
-              type="search"
-              className="fx2-search"
-              placeholder="Axtar (QR / ad / SN)..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <button type="button" className="fx2-btn fx2-btn-primary" onClick={openAddModal}>
-              + Yeni
-            </button>
-          </div>
-        </header>
-      </div>
-
-      <div className="fx2-container">
-        <main className="fx2-main">
-          <div className="fx2-hero">
-            <div>
-              <h1>{currentTab?.label}</h1>
-              <p>Avadanlıqların izlənməsi, QR nasazlıq bildirişləri və texniki baxış mərkəzi.</p>
+          <div className="fx-user">
+            <div className="fx-avatar">
+              {(user?.full_name || user?.username || "U").slice(0, 1).toUpperCase()}
             </div>
-            <span className="fx2-chip">
-              <span className="fx2-chip-dot" />
-              {apiConnected ? "FastAPI qoşulu" : "Sistem stabil · Mock rejim"}
+            <div>
+              <strong>{user?.full_name || user?.username}</strong>
+              <div className="fx-small">{isAdmin ? "Administrator" : "İstifadəçi"}</div>
+            </div>
+            <button className="fx-btn fx-light" onClick={logout}>Çıxış</button>
+          </div>
+        </div>
+      </header>
+
+      <div className="fx-layout">
+        <main className="fx-main">
+          <div className="fx-hero">
+            <div>
+              <h1>
+                {tab === "dashboard" ? `Xoş gəlmisiniz, ${user?.full_name || user?.username}!` : currentTab?.[1]}
+              </h1>
+              <p>Fixora avadanlıq və texniki xidmət idarəetmə sistemi.</p>
+            </div>
+            <span className="fx-online">
+              {apiConnected ? "● FastAPI qoşulub" : "● Backend yoxlanılır"}
             </span>
           </div>
 
+          {apiError && <div className="fx-error">{apiError}</div>}
+
           {tab === "dashboard" && (
             <>
-              <section className="fx2-bento">
-                <div className="fx2-card fx2-kpi-dark">
-                  <div className="fx2-kpi-label">Ümumi avadanlıq fondu</div>
-                  <div className="fx2-kpi-num">{equipment.length}</div>
-                  <div className="fx2-kpi-foot">Aktiv QR inventar · {repairCount} təmirdə</div>
+              <section className="fx-grid">
+                <div className="fx-card fx-stat dark">
+                  <div className="fx-stat-label">Ümumi avadanlıq</div>
+                  <div className="fx-stat-number">{equipment.length}</div>
+                  <div className="fx-stat-note">Məlumat bazasından yüklənib</div>
                 </div>
-
-                <div className="fx2-card">
-                  <div className="fx2-kpi-label">Aktiv sorğular</div>
-                  <div className="fx2-kpi-num">{activeReqCount}</div>
-                  <div className="fx2-kpi-foot">İcra və gözləmə mərhələsində</div>
+                <div className="fx-card fx-stat">
+                  <div className="fx-stat-label">Aktiv avadanlıqlar</div>
+                  <div className="fx-stat-number">{activeCount}</div>
+                  <div className="fx-stat-note">İstifadəyə hazırdır</div>
                 </div>
-
-                <div className="fx2-card">
-                  <div className="fx2-kpi-label">Texniki heyət</div>
-                  <div className="fx2-kpi-num">{STAFF.length}</div>
-                  <div className="fx2-kpi-foot">Növbədə olan əməkdaşlar</div>
+                <div className="fx-card fx-stat">
+                  <div className="fx-stat-label">Təmir və nasazlıq</div>
+                  <div className="fx-stat-number">{repairCount + faultyCount}</div>
+                  <div className="fx-stat-note">{repairCount} təmirdə · {faultyCount} nasaz</div>
                 </div>
               </section>
 
-              <section className="fx2-card">
-                <div className="fx2-card-head">
-                  <h2 className="fx2-card-title">Həftəlik texniki icra dinamikası</h2>
-                  <span className="fx2-card-sub">Bağlanan sorğu sayı</span>
+              <section className="fx-card">
+                <div className="fx-card-head">
+                  <h2>Həftəlik texniki baxış</h2>
+                  <span className="fx-small">Nümunəvi göstəricilər</span>
                 </div>
-                <div className="fx2-bars">
-                  {WEEKLY.map((d) => (
-                    <div key={d.day} className="fx2-bar-col">
-                      <span className="fx2-bar-val">{d.count}</span>
-                      <div className="fx2-bar-track" style={{ height: "110px" }}>
-                        <div
-                          className={`fx2-bar-fill ${d.count === peak ? "peak" : ""}`}
-                          style={{ height: `${Math.round((d.count / peak) * 100)}%` }}
-                        />
+                <div className="fx-bars">
+                  {WEEKLY.map((day) => (
+                    <div className="fx-bar" key={day.day} title={`${day.day}: ${day.jobs}`}>
+                      <span>{day.count}</span>
+                      <div className="fx-bar-track">
+                        <div className="fx-bar-fill" style={{ height: `${day.count / maxWeek * 100}%` }} />
                       </div>
-                      <span className="fx2-bar-day">{d.day}</span>
+                      <span>{day.day}</span>
                     </div>
                   ))}
                 </div>
               </section>
 
-              <section className="fx2-card">
-                <div className="fx2-card-head">
-                  <h2 className="fx2-card-title">Son texniki sorğular</h2>
-                  <span className="fx2-card-sub">{requests.length} qeyd</span>
+              <section className="fx-card">
+                <div className="fx-card-head">
+                  <h2>Avadanlıqların vəziyyəti</h2>
+                  <button className="fx-btn fx-light" onClick={() => setTab("equipment")}>Hamısına bax</button>
                 </div>
-                <RequestTable items={requests} />
+                <EquipmentTable
+                  items={equipment.slice(0, 5)}
+                  isAdmin={isAdmin}
+                  onEdit={openEdit}
+                  onDelete={deleteItem}
+                  onImage={setSelectedImage}
+                />
               </section>
             </>
           )}
 
           {tab === "equipment" && (
-            <section className="fx2-card">
-              <div className="fx2-card-head">
-                <h2 className="fx2-card-title">Avadanlıqlar ({filteredEquipment.length})</h2>
-                <button type="button" className="fx2-btn fx2-btn-primary" onClick={openAddModal}>
-                  + Avadanlıq əlavə et
-                </button>
+            <section className="fx-card">
+              <div className="fx-card-head">
+                <h2>Avadanlıqlar ({filteredEquipment.length})</h2>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <input
+                    className="fx-search"
+                    placeholder="Ad, model, seriya, QR axtar..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {isAdmin && <button className="fx-btn fx-primary" onClick={openAdd}>+ Yeni avadanlıq</button>}
+                </div>
               </div>
 
-              <div className="fx2-filters" role="group" aria-label="Status filterləri">
-                {STATUS_FILTERS.map((st) => (
+              <div className="fx-filters">
+                {["Hamısı", "Aktiv", "Təmirdə", "Nasaz"].map((value) => (
                   <button
-                    key={st}
-                    type="button"
-                    className={`fx2-filter-btn ${statusFilter === st ? "active" : ""}`}
-                    onClick={() => setStatusFilter(st)}
+                    key={value}
+                    className={`fx-filter ${filter === value ? "active" : ""}`}
+                    onClick={() => setFilter(value)}
                   >
-                    {st}
+                    {value}
                   </button>
                 ))}
               </div>
 
-              <div className="fx2-table-wrap">
-                <table className="fx2-table">
-                  <thead>
-                    <tr>
-                      <th>Avadanlıq</th>
-                      <th>QR / ID</th>
-                      <th>Yerləşmə</th>
-                      <th>Status</th>
-                      <th>Son baxış</th>
-                      <th>Əməliyyat</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredEquipment.map((item) => (
-                      <tr key={item.id}>
-                        <td><strong>{item.name}</strong></td>
-                        <td>
-                          <button
-                            type="button"
-                            className="fx2-code fx2-code-btn"
-                            onClick={() => setQrItem(item)}
-                            title={item.code}
-                          >
-                            {item.code}
-                          </button>
-                        </td>
-                        <td>{item.location}</td>
-                        <td><StatusPill status={item.status} /></td>
-                        <td>{item.lastMaintenance}</td>
-                        <td>
-                          <div className="fx2-row-actions">
-                            <button type="button" className="fx2-btn-sm" onClick={() => setQrItem(item)}>
-                              QR
-                            </button>
-                            <button type="button" className="fx2-btn-sm" onClick={() => openEditModal(item)}>
-                              Düzəliş
-                            </button>
-                            <button type="button" className="fx2-btn-del" onClick={() => deleteEquipment(item.id)}>
-                              Sil
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <EquipmentTable
+                items={filteredEquipment}
+                isAdmin={isAdmin}
+                onEdit={openEdit}
+                onDelete={deleteItem}
+                onImage={setSelectedImage}
+              />
             </section>
           )}
 
           {tab === "requests" && (
-            <section className="fx2-card">
-              <div className="fx2-card-head">
-                <h2 className="fx2-card-title">Texniki sorğular</h2>
-                <span className="fx2-card-sub">{requests.length} qeyd</span>
+            <section className="fx-card">
+              <div className="fx-card-head">
+                <h2>Sorğular və təmir müraciətləri</h2>
+                <span className="fx-small">Nümunə məlumatlar — API qoşulmayıb</span>
               </div>
-              <RequestTable items={requests} />
-            </section>
-          )}
-
-          {tab === "repairs" && (
-            <section className="fx2-card">
-              <div className="fx2-card-head">
-                <h2 className="fx2-card-title">Aktiv təmir işləri</h2>
-                <span className="fx2-card-sub">{activeReqCount} aktiv</span>
+              <RequestTable items={SAMPLE_REQUESTS} />
+              <div className="fx-notice" style={{ marginTop: 15 }}>
+                Bu bölmədə sorğuların yaradılması, texnikə təyin edilməsi və
+                təmir statuslarının dəyişdirilməsi üçün backend API tələb olunur.
               </div>
-              <RequestTable items={requests.filter((r) => r.status !== "Tamamlandı")} />
             </section>
           )}
 
           {tab === "inspections" && (
-            <section className="fx2-card">
-              <div className="fx2-card-head">
-                <h2 className="fx2-card-title">Planlı texniki baxış</h2>
-                <span className="fx2-card-sub">{INSPECTIONS.length} cədvəl</span>
+            <section className="fx-card">
+              <div className="fx-card-head">
+                <h2>Planlı texniki baxış</h2>
+                <span className="fx-small">Nümunə cədvəl</span>
               </div>
-              <div className="fx2-table-wrap">
-                <table className="fx2-table">
-                  <thead>
-                    <tr>
-                      <th>Avadanlıq</th>
-                      <th>Tarix</th>
-                      <th>Məsul şəxs</th>
-                      <th>Dövr</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {INSPECTIONS.map((row) => (
-                      <tr key={row.id}>
-                        <td><strong>{row.equipment}</strong></td>
-                        <td>{row.date}</td>
-                        <td>{row.assignee}</td>
-                        <td>{row.cycle}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <RequestTable items={[
+                { id: "INS-01", equipment: "MRT Soyutma Bloku", priority: "Aylıq", status: "Gözləyir", date: "2026-12-28" },
+                { id: "INS-02", equipment: "HVAC Kompressor", priority: "Rüblük", status: "Gözləyir", date: "2027-01-12" },
+              ]} />
+              <div className="fx-notice" style={{ marginTop: 15 }}>
+                Planlı baxışların məlumat bazasında saxlanması üçün inspections API-si lazımdır.
               </div>
             </section>
           )}
 
           {tab === "staff" && (
-            <section className="fx2-card">
-              <div className="fx2-card-head">
-                <h2 className="fx2-card-title">Texniki heyət</h2>
-                <span className="fx2-card-sub">{STAFF.length} əməkdaş</span>
+            <section className="fx-card">
+              <div className="fx-card-head">
+                <h2>Texniki komanda</h2>
+                <span className="fx-small">Nümunə məlumatlar — API qoşulmayıb</span>
               </div>
-              <div className="fx2-table-wrap">
-                <table className="fx2-table">
-                  <thead>
-                    <tr>
-                      <th>Ad Soyad</th>
-                      <th>Vəzifə</th>
-                      <th>Növbə</th>
-                      <th>Aktiv iş</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {STAFF.map((s) => (
-                      <tr key={s.id}>
-                        <td><strong>{s.name}</strong></td>
-                        <td>{s.role}</td>
-                        <td>{s.shift}</td>
-                        <td>{s.tasks}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              {SAMPLE_STAFF.map((person) => (
+                <div className="fx-person" key={person.name}>
+                  <div>
+                    <strong>{person.name}</strong>
+                    <div className="fx-small">{person.role}</div>
+                    <div className="fx-small">{person.room}</div>
+                  </div>
+                  <span>{person.phone}</span>
+                </div>
+              ))}
+              <div className="fx-notice" style={{ marginTop: 15 }}>
+                Əməkdaş əlavə etmək, redaktə etmək və deaktivləşdirmək üçün
+                backend staff API-si lazımdır.
               </div>
             </section>
           )}
         </main>
 
-        <aside className="fx2-rail">
-          <div className="fx2-card">
-            <div className="fx2-card-head">
-              <h2 className="fx2-card-title">Canlı əməliyyat axını</h2>
+        <aside className="fx-rail">
+          <section className="fx-card">
+            <div className="fx-card-head">
+              <h2>Canlı əməliyyatlar</h2>
+              <span className="fx-small">Son dəyişikliklər</span>
             </div>
-            <ul className="fx2-feed">
-              {logs.map((item) => (
-                <li key={item.id}>
-                  {item.text}
-                  <span className="fx2-feed-time">{item.time}</span>
+            <ul className="fx-feed">
+              {logs.map((log, index) => (
+                <li key={`${log.text}-${index}`}>
+                  {log.text}
+                  <time>{log.time}</time>
                 </li>
               ))}
             </ul>
-          </div>
+          </section>
 
-          <div className="fx2-card">
-            <div className="fx2-card-head">
-              <h2 className="fx2-card-title">Növbədəki komanda</h2>
+          <section className="fx-card">
+            <div className="fx-card-head">
+              <h2>Növbədəki komanda</h2>
             </div>
-            {STAFF.map((s) => (
-              <div key={s.id} className="fx2-staff-row">
-                <div className="fx2-staff-info">
-                  <div className="fx2-avatar">{s.initials}</div>
-                  <div>
-                    <strong>{s.name}</strong>
-                    <div className="fx2-card-sub">{s.role}</div>
-                  </div>
+            {SAMPLE_STAFF.map((person) => (
+              <div className="fx-person" key={person.name}>
+                <div>
+                  <strong>{person.name}</strong>
+                  <div className="fx-small">{person.role}</div>
                 </div>
-                <span className="fx2-code">{s.tasks} iş</span>
+                <span className="fx-small">{person.room}</span>
               </div>
             ))}
-          </div>
+          </section>
         </aside>
       </div>
 
-      {modalMode && (
-        <div className="fx2-backdrop" onClick={() => setModalMode(null)}>
-          <div className="fx2-modal" onClick={(e) => e.stopPropagation()}>
-            <h2 className="fx2-card-title">
-              {modalMode === "edit" ? "Avadanlığı redaktə et" : "Yeni avadanlıq əlavə et"}
-            </h2>
-            <form onSubmit={handleSaveEquipment}>
-              <div className="fx2-field">
-                <label htmlFor="f-name">Avadanlığın adı (asset_name)</label>
-                <input
-                  id="f-name"
-                  type="text"
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  placeholder="Split Kondisioner #08"
-                />
+      {modal && (
+        <div className="fx-backdrop" onClick={() => !saving && setModal(false)}>
+          <div className="fx-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{editing !== null ? "Avadanlığı redaktə et" : "Yeni avadanlıq əlavə et"}</h2>
+            <p className="fx-muted">Məlumatlar PostgreSQL bazasına göndəriləcək.</p>
+
+            {apiError && <div className="fx-error">{apiError}</div>}
+
+            <form onSubmit={saveEquipment}>
+              <div className="fx-field">
+                <label>Avadanlığın adı</label>
+                <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Məsələn: Kondisioner" />
               </div>
-              <div className="fx2-field">
-                <label htmlFor="f-sn">Seriya nömrəsi (serial_number)</label>
-                <input
-                  id="f-sn"
-                  type="text"
-                  required
-                  value={form.serialNumber}
-                  onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))}
-                  placeholder="SN-AC-08"
-                />
+              <div className="fx-field">
+                <label>Model</label>
+                <input value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder="Samsung AR12" />
               </div>
-              <div className="fx2-field">
-                <label htmlFor="f-company">Şirkət ID (company_id)</label>
-                <input
-                  id="f-company"
-                  type="number"
-                  min="1"
-                  required
-                  value={form.companyId}
-                  onChange={(e) => setForm((f) => ({ ...f, companyId: e.target.value }))}
-                />
+              <div className="fx-field">
+                <label>Seriya nömrəsi</label>
+                <input required value={form.serialNumber} onChange={(e) => setForm({ ...form, serialNumber: e.target.value })} placeholder="SN-001" />
               </div>
-              <div className="fx2-field">
-                <label htmlFor="f-loc">Yerləşmə (location)</label>
-                <input
-                  id="f-loc"
-                  type="text"
-                  value={form.location}
-                  onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-                  placeholder="2-ci mərtəbə · Qəbul"
-                />
+              <div className="fx-field">
+                <label>Şirkət ID</label>
+                <input type="number" min="1" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })} />
               </div>
-              <div className="fx2-field">
-                <label htmlFor="f-st">Status</label>
-                <select
-                  id="f-st"
-                  value={form.status}
-                  onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
-                >
-                  <option value="Aktiv">Aktiv</option>
-                  <option value="Təmirdə">Təmirdə</option>
-                  <option value="Nasaz">Nasaz</option>
+              <div className="fx-field">
+                <label>Yerləşmə</label>
+                <input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="2-ci mərtəbə" />
+              </div>
+              <div className="fx-field">
+                <label>Status</label>
+                <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  <option>Aktiv</option>
+                  <option>Təmirdə</option>
+                  <option>Nasaz</option>
                 </select>
               </div>
-              <div className="fx2-modal-foot">
-                <button type="button" className="fx2-btn fx2-btn-ghost" onClick={() => setModalMode(null)}>
-                  Ləğv et
-                </button>
-                <button type="submit" className="fx2-btn fx2-btn-primary" disabled={saving}>
-                  {saving ? "Göndərilir..." : "Yadda saxla"}
-                </button>
+              <div className="fx-modal-foot">
+                <button type="button" className="fx-btn fx-light" onClick={() => setModal(false)} disabled={saving}>Ləğv et</button>
+                <button className="fx-btn fx-primary" disabled={saving}>{saving ? "Yadda saxlanılır..." : "Yadda saxla"}</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {qrItem && (
-        <div className="fx2-backdrop" onClick={() => setQrItem(null)}>
-          <div className="fx2-modal" onClick={(e) => e.stopPropagation()}>
-            <h2 className="fx2-card-title">{qrItem.name}</h2>
-            <p className="fx2-card-sub">{qrItem.location}</p>
-            <div className="fx2-qr-box">
-              <QrMatrix code={qrItem.code} />
-              <span className="fx2-code">{qrItem.code}</span>
-            </div>
-            <div className="fx2-modal-foot">
-              <button type="button" className="fx2-btn fx2-btn-ghost" onClick={() => copyCode(qrItem.code)}>
-                {copiedCode === qrItem.code ? "Kopyalandı" : "Kodu kopyala"}
-              </button>
-              <button type="button" className="fx2-btn fx2-btn-primary" onClick={() => setQrItem(null)}>
-                Bağla
-              </button>
+      {selectedImage && (
+        <div className="fx-backdrop" onClick={() => setSelectedImage(null)}>
+          <div className="fx-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{selectedImage.name}</h2>
+            {selectedImage.image ? (
+              <img src={selectedImage.image} alt={selectedImage.name} style={{ width: "100%", borderRadius: 10 }} />
+            ) : (
+              <div className="fx-notice">Bu avadanlıq üçün şəkil əlavə edilməyib.</div>
+            )}
+            <div className="fx-modal-foot">
+              <button className="fx-btn fx-primary" onClick={() => setSelectedImage(null)}>Bağla</button>
             </div>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function EquipmentTable({ items, isAdmin, onEdit, onDelete, onImage }) {
+  return (
+    <div className="fx-table-wrap">
+      <table className="fx-table">
+        <thead>
+          <tr>
+            <th>Avadanlıq</th>
+            <th>Model</th>
+            <th>Seriya / QR</th>
+            <th>Yerləşmə</th>
+            <th>Status</th>
+            <th>Son baxış</th>
+            {isAdmin && <th>Əməliyyat</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id}>
+              <td>
+                <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                  <button
+                    onClick={() => onImage(item)}
+                    style={{ border: 0, padding: 0, background: "transparent" }}
+                    title="Şəkilə bax"
+                  >
+                    {item.image ? (
+                      <img className="fx-equipment-image" src={item.image} alt="" />
+                    ) : (
+                      <span className="fx-equipment-image" style={{ display: "grid", placeItems: "center" }}>▣</span>
+                    )}
+                  </button>
+                  <strong>{item.name}</strong>
+                </div>
+              </td>
+              <td>{item.model || "—"}</td>
+              <td><span className="fx-code">{item.serialNumber || item.code}</span></td>
+              <td>{item.location}</td>
+              <td><Pill status={item.status} /></td>
+              <td>{item.lastMaintenance}</td>
+              {isAdmin && (
+                <td>
+                  <div className="fx-actions">
+                    <button className="fx-btn fx-light" onClick={() => onEdit(item)}>Redaktə</button>
+                    <button className="fx-btn fx-danger" onClick={() => onDelete(item)}>Sil</button>
+                  </div>
+                </td>
+              )}
+            </tr>
+          ))}
+          {!items.length && (
+            <tr><td className="fx-empty" colSpan={isAdmin ? 7 : 6}>Avadanlıq tapılmadı və ya məlumat bazasından yüklənməyib.</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RequestTable({ items }) {
+  return (
+    <div className="fx-table-wrap">
+      <table className="fx-table">
+        <thead>
+          <tr>
+            <th>Qeyd</th>
+            <th>Avadanlıq</th>
+            <th>Prioritet / dövr</th>
+            <th>Status</th>
+            <th>Tarix</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id}>
+              <td><span className="fx-code">{item.id}</span></td>
+              <td><strong>{item.equipment}</strong></td>
+              <td>{item.priority}</td>
+              <td><Pill status={item.status} /></td>
+              <td>{item.date}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
