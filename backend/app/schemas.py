@@ -41,6 +41,7 @@ class EquipmentResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+
 class LoginRequest(BaseModel):
     company_id: int
     email: str
