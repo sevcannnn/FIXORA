@@ -1,14 +1,20 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.database import Base, engine
-from backend.app.routes import equipment, auth
+from backend.app.routes import equipment, auth, requests, inspections, staff, notifications
+
+# Bütün modellərin yüklənməsi
+from backend.app import models
+
 
 app = FastAPI(
     title="Fixora",
     description="Smart Equipment Maintenance Management System",
     version="1.0.0"
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -22,10 +28,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Verilənlər bazasında mövcud olmayan cədvəlləri yaradır.
 Base.metadata.create_all(bind=engine)
 
+
+# API bölmələri
 app.include_router(equipment.router)
 app.include_router(auth.router)
+app.include_router(requests.router)
+app.include_router(inspections.router)
+app.include_router(staff.router)
+app.include_router(notifications.router)
 
 
 @app.get("/")

@@ -1,3 +1,4 @@
+
 from sqlalchemy import (
     BigInteger,
     Column,
@@ -6,6 +7,7 @@ from sqlalchemy import (
     ForeignKey,
     String,
     Text,
+    Integer,
     UniqueConstraint,
     text,
 )
@@ -32,7 +34,7 @@ class Category(Base):
     category_id = Column(BigInteger, primary_key=True, index=True)
     company_id = Column(
         BigInteger,
-        ForeignKey("companies.company_id")
+        ForeignKey("companies.company_id"),
     )
     category_name = Column(String(100))
     description = Column(Text)
@@ -61,8 +63,9 @@ class Equipment(Base):
     created_at = Column(DateTime, server_default=func.now())
     category_id = Column(
         BigInteger,
-        ForeignKey("categories.category_id")
+        ForeignKey("categories.category_id"),
     )
+    image_url = Column(Text)
 
 
 class User(Base):
@@ -87,4 +90,106 @@ class User(Base):
         default="employee",
         server_default=text("'employee'"),
     )
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class RepairRequest(Base):
+    __tablename__ = "repair_requests"
+
+    request_id = Column(BigInteger, primary_key=True, index=True)
+
+    company_id = Column(
+        BigInteger,
+        ForeignKey("companies.company_id"),
+        nullable=False,
+    )
+
+    asset_id = Column(
+        BigInteger,
+        ForeignKey("assets.asset_id"),
+        nullable=False,
+    )
+
+    created_by = Column(
+        BigInteger,
+        ForeignKey("users.user_id"),
+        nullable=False,
+    )
+
+    assigned_to = Column(
+        BigInteger,
+        ForeignKey("users.user_id"),
+        nullable=True,
+    )
+
+    description = Column(Text, nullable=False)
+
+    priority = Column(
+        String(20),
+        nullable=False,
+        default="Orta",
+        server_default=text("'Orta'"),
+    )
+
+    status = Column(
+        String(30),
+        nullable=False,
+        default="Gözləyir",
+        server_default=text("'Gözləyir'"),
+    )
+
+    created_at = Column(DateTime, server_default=func.now())
+
+    updated_at = Column(
+        DateTime,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class Inspection(Base):
+    __tablename__ = "inspections"
+
+    inspection_id = Column(BigInteger, primary_key=True, index=True)
+    company_id = Column(BigInteger, ForeignKey("companies.company_id"), nullable=False, index=True)
+    asset_id = Column(BigInteger, ForeignKey("assets.asset_id"), nullable=False, index=True)
+    technician_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=True, index=True)
+    created_by = Column(BigInteger, ForeignKey("users.user_id"), nullable=False)
+    title = Column(String(180), nullable=False)
+    frequency = Column(String(30), nullable=False, default="Aylıq")
+    inspection_date = Column(Date, nullable=False)
+    status = Column(String(30), nullable=False, default="Gözləyir", server_default=text("'Gözləyir'"))
+    notes = Column(Text)
+    completed_at = Column(DateTime)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    team_id = Column(BigInteger, primary_key=True, index=True)
+    company_id = Column(BigInteger, ForeignKey("companies.company_id"), nullable=False, index=True)
+    team_name = Column(String(120), nullable=False)
+    description = Column(Text)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = (UniqueConstraint("team_id", "user_id"),)
+
+    team_member_id = Column(BigInteger, primary_key=True, index=True)
+    team_id = Column(BigInteger, ForeignKey("teams.team_id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(BigInteger, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    notification_id = Column(BigInteger, primary_key=True, index=True)
+    user_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=False, index=True)
+    title = Column(String(180), nullable=False)
+    message = Column(Text, nullable=False)
+    is_read = Column(Integer, nullable=False, default=0, server_default=text("0"))
     created_at = Column(DateTime, server_default=func.now())
