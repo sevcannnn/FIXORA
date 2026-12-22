@@ -42,3 +42,7 @@ Backend → PostgreSQL (VM 2, port 5433)
 
 ## Xətaları yoxlamaq
 `sudo docker compose logs --tail=50 backend`
+## Yeniliklər
+
+Layihədə edilən son dəyişikliklər, yeni funksiyalar və düzəlişlər haqqında ətraflı məlumat üçün [FIXORA_YENILIKLER.md](./FIXORA_YENILIKLER.md) faylına baxın.
+
