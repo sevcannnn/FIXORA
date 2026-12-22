@@ -47,33 +47,34 @@ Backend → PostgreSQL (VM 2, port 5433)
 Layihədə edilən son dəyişikliklər, yeni funksiyalar və düzəlişlər haqqında ətraflı məlumat üçün [FIXORA_YENILIKLER.md](./FIXORA_YENILIKLER.md) faylına baxın.
 
 
+
 ## System Architecture
 
 ```mermaid
 flowchart LR
-    U["Users<br/>Web Browser"]
+    A["Users"] --> B["Cloudflare Tunnel"]
 
-    CF["Cloudflare Tunnel<br/>Public Access"]
-
-    subgraph VM1["Virtual Machine 1 – Frontend & Backend"]
-        FE["Frontend<br/>React + Nginx"]
-        BE["Backend<br/>FastAPI"]
-        FE <-->|"API Requests"| BE
+    subgraph VM1["Virtual Machine 1 - Frontend & Backend"]
+        C["Frontend - React + Nginx"]
+        D["Backend - FastAPI"]
+        C <-->|"HTTP API"| D
     end
 
-    subgraph VM2["Virtual Machine 2 – Database"]
-        DB[("PostgreSQL<br/>Database")]
+    subgraph VM2["Virtual Machine 2 - Database"]
+        E[("PostgreSQL Database")]
     end
 
-    U --> CF
-    CF --> FE
-    BE <-->|"Database Connection"| DB
-
-    style U fill:#2563eb,color:#fff
-    style CF fill:#f59e0b,color:#fff
-    style FE fill:#0d9488,color:#fff
-    style BE fill:#7c3aed,color:#fff
-    style DB fill:#334155,color:#fff
+    B --> C
+    D <-->|"Database Connection"| E
 ```
+
+### Architecture Description
+
+- **Users:** Access Fixora through a web browser.
+- **Cloudflare Tunnel:** Provides public access to the application.
+- **VM 1:** Runs the React frontend and FastAPI backend.
+- **VM 2:** Runs the PostgreSQL database.
+- **Communication:** Frontend communicates with backend through HTTP API requests. Backend communicates with PostgreSQL.
+
 
 
