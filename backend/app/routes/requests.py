@@ -197,7 +197,7 @@ def create_request(
     db.commit()
     db.refresh(new_request)
     if assigned_to:
-        db.add(Notification(company_id=current_user.company_id, user_id=assigned_to, title="Yeni təmir tapşırığı", message=f"{equipment.asset_name} üçün sizə yeni təmir müraciəti təyin edildi (#{new_request.request_id})."))
+        db.add(Notification(user_id=assigned_to, title="Yeni təmir tapşırığı", message=f"{equipment.asset_name} üçün sizə yeni təmir müraciəti təyin edildi (#{new_request.request_id})."))
         db.commit()
 
     return {
@@ -265,7 +265,7 @@ def update_request(
         admins = db.query(User).filter(User.company_id == current_user.company_id, User.role == "admin").all()
         asset = db.query(Equipment).filter(Equipment.asset_id == request.asset_id).first()
         for admin in admins:
-            db.add(Notification(company_id=current_user.company_id, user_id=admin.user_id, title="Təmir yoxlama gözləyir", message=f"{asset.asset_name if asset else 'Avadanlıq'} üzrə #{request.request_id} təmir işi texnik tərəfindən tamamlanıb və təsdiq gözləyir."))
+            db.add(Notification(user_id=admin.user_id, title="Təmir yoxlama gözləyir", message=f"{asset.asset_name if asset else 'Avadanlıq'} üzrə #{request.request_id} təmir işi texnik tərəfindən tamamlanıb və təsdiq gözləyir."))
 
     # =================================
     # ADMİN
@@ -285,7 +285,6 @@ def update_request(
             request.status = payload.status
             if request.assigned_to and previous_status != payload.status:
                 db.add(Notification(
-                    company_id=current_user.company_id,
                     user_id=request.assigned_to,
                     title="Təmir statusu yeniləndi",
                     message=f"#{request.request_id} təmir müraciətinin yeni statusu: {payload.status}.",
@@ -313,7 +312,7 @@ def update_request(
                 request.assigned_to = payload.assigned_to
                 if request.assigned_to != previous_assignee:
                     asset = db.query(Equipment).filter(Equipment.asset_id == request.asset_id).first()
-                    db.add(Notification(company_id=current_user.company_id, user_id=request.assigned_to, title="Yeni təmir tapşırığı", message=f"{asset.asset_name if asset else 'Avadanlıq'} üçün sizə təmir müraciəti təyin edildi (#{request.request_id})."))
+                    db.add(Notification(user_id=request.assigned_to, title="Yeni təmir tapşırığı", message=f"{asset.asset_name if asset else 'Avadanlıq'} üçün sizə təmir müraciəti təyin edildi (#{request.request_id})."))
 
     else:
         raise HTTPException(

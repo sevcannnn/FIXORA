@@ -1,22 +1,26 @@
 from datetime import date, datetime, timezone, timedelta
 import calendar
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+
 from backend.app.database import get_db
 from backend.app.models import Inspection, Equipment, User, Notification
 from backend.app.routes.auth import get_current_user
 
+
 router = APIRouter(prefix="/inspections", tags=["Planned Inspections"])
+
 FREQUENCIES = ["Həftəlik", "Aylıq", "Rüblük", "6 aylıq", "İllik", "Birdəfəlik"]
 STATUSES = ["Gözləyir", "İcradadır", "Tamamlandı", "Ləğv edildi"]
 
 
-def admin_only(user):
+def admin_only(user: User):
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Bu əməliyyat yalnız Admin üçündür")
 
 
-def serialize(item, db):
+def serialize(item: Inspection, db: Session):
     asset = db.query(Equipment).filter(Equipment.asset_id == item.asset_id).first()
     tech = db.query(User).filter(User.user_id == item.technician_id).first() if item.technician_id else None
     return {
@@ -38,12 +42,12 @@ def serialize(item, db):
 
 @router.get("/")
 def list_inspections(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    q = db.query(Inspection).filter(Inspection.company_id == user.company_id)
+    query = db.query(Inspection).filter(Inspection.company_id == user.company_id)
     if user.role == "technician":
-        q = q.filter(Inspection.technician_id == user.user_id)
+        query = query.filter(Inspection.technician_id == user.user_id)
     elif user.role != "admin":
         raise HTTPException(status_code=403, detail="Giriş icazəniz yoxdur")
-    return [serialize(x, db) for x in q.order_by(Inspection.inspection_date.asc()).all()]
+    return [serialize(item, db) for item in query.order_by(Inspection.inspection_date.asc()).all()]
 
 
 @router.post("/", status_code=201)
@@ -55,21 +59,32 @@ def create_inspection(payload: dict, db: Session = Depends(get_db), user: User =
         title = str(payload.get("title", "")).strip()
         frequency = payload.get("frequency", "Aylıq")
         technician_id = payload.get("technician_id")
+
         if not title:
             raise HTTPException(status_code=400, detail="Baxış adı mütləqdir")
         if frequency not in FREQUENCIES:
             raise HTTPException(status_code=400, detail="Baxış dövrü düzgün deyil")
-        asset = db.query(Equipment).filter(Equipment.asset_id == asset_id, Equipment.company_id == user.company_id).first()
+
+        asset = db.query(Equipment).filter(
+            Equipment.asset_id == asset_id,
+            Equipment.company_id == user.company_id,
+        ).first()
         if not asset:
             raise HTTPException(status_code=404, detail="Avadanlıq tapılmadı")
+
         if technician_id not in (None, ""):
-            tech = db.query(User).filter(User.user_id == int(technician_id), User.company_id == user.company_id, User.role == "technician").first()
+            tech = db.query(User).filter(
+                User.user_id == int(technician_id),
+                User.company_id == user.company_id,
+                User.role == "technician",
+            ).first()
             if not tech:
                 raise HTTPException(status_code=400, detail="Texnik tapılmadı")
             technician_id = tech.user_id
         else:
             technician_id = None
-        # Təkrarlanan planlar növbəti 12 ay üçün tarixlərə çevrilir.
+
+        # Təkrarlanan baxışlar növbəti 12 ay üçün tarixlərə çevrilir.
         if frequency == "Həftəlik":
             dates = [inspection_date + timedelta(days=7 * i) for i in range(52)]
         elif frequency in ["Aylıq", "Rüblük", "6 aylıq", "İllik"]:
@@ -83,48 +98,77 @@ def create_inspection(payload: dict, db: Session = Depends(get_db), user: User =
                 dates.append(date(year, month, day))
         else:
             dates = [inspection_date]
+
         created = []
         for planned_date in dates:
-            item = Inspection(company_id=user.company_id, asset_id=asset_id, technician_id=technician_id, created_by=user.user_id, title=title, frequency=frequency, inspection_date=planned_date, status="Gözləyir", notes=payload.get("notes"))
+            item = Inspection(
+                company_id=user.company_id,
+                asset_id=asset_id,
+                technician_id=technician_id,
+                created_by=user.user_id,
+                title=title,
+                frequency=frequency,
+                inspection_date=planned_date,
+                status="Gözləyir",
+                notes=payload.get("notes"),
+            )
             db.add(item)
             created.append(item)
-        db.commit()
-        for item in created:
-            db.refresh(item)
+
+        db.flush()
         if technician_id:
-            db.add(Notification(company_id=user.company_id, user_id=technician_id, title="Yeni planlı baxış", message=f"{asset.asset_name} üçün yeni texniki baxış planlandı: {title}."))
-            db.commit()
+            db.add(Notification(
+                user_id=technician_id,
+                title="Yeni planlı baxış",
+                message=f"{asset.asset_name} üçün yeni texniki baxış planlandı: {title}.",
+            ))
+        db.commit()
         return {"created_count": len(created), "message": "Təkrarlanan baxış planı yaradıldı"}
+
     except ValueError:
         db.rollback()
         raise HTTPException(status_code=400, detail="Avadanlıq ID-si və tarix düzgün deyil")
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.patch("/{inspection_id}")
 def update_inspection(inspection_id: int, payload: dict, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    item = db.query(Inspection).filter(Inspection.inspection_id == inspection_id, Inspection.company_id == user.company_id).first()
+    item = db.query(Inspection).filter(
+        Inspection.inspection_id == inspection_id,
+        Inspection.company_id == user.company_id,
+    ).first()
     if not item:
         raise HTTPException(status_code=404, detail="Planlı baxış tapılmadı")
+
     if user.role == "technician":
         if item.technician_id != user.user_id or payload.get("status") != "Tamamlandı":
             raise HTTPException(status_code=403, detail="Texnik yalnız öz baxışını tamamlandı kimi işarələyə bilər")
         item.status = "Tamamlandı"
         item.completed_at = datetime.now(timezone.utc)
+
     elif user.role == "admin":
         if "status" in payload:
             if payload["status"] not in STATUSES:
                 raise HTTPException(status_code=400, detail="Status düzgün deyil")
             item.status = payload["status"]
             item.completed_at = datetime.now(timezone.utc) if item.status == "Tamamlandı" else None
+
         if "technician_id" in payload:
             tech_id = payload["technician_id"]
             if tech_id in (None, ""):
                 item.technician_id = None
             else:
-                tech = db.query(User).filter(User.user_id == int(tech_id), User.company_id == user.company_id, User.role == "technician").first()
+                tech = db.query(User).filter(
+                    User.user_id == int(tech_id),
+                    User.company_id == user.company_id,
+                    User.role == "technician",
+                ).first()
                 if not tech:
                     raise HTTPException(status_code=400, detail="Texnik tapılmadı")
                 item.technician_id = tech.user_id
+
         if "inspection_date" in payload:
             item.inspection_date = date.fromisoformat(payload["inspection_date"])
         if "title" in payload:
@@ -137,15 +181,21 @@ def update_inspection(inspection_id: int, payload: dict, db: Session = Depends(g
             item.notes = payload["notes"]
     else:
         raise HTTPException(status_code=403, detail="Giriş icazəniz yoxdur")
-    db.commit(); db.refresh(item)
+
+    db.commit()
+    db.refresh(item)
     return serialize(item, db)
 
 
 @router.delete("/{inspection_id}", status_code=204)
 def delete_inspection(inspection_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     admin_only(user)
-    item = db.query(Inspection).filter(Inspection.inspection_id == inspection_id, Inspection.company_id == user.company_id).first()
+    item = db.query(Inspection).filter(
+        Inspection.inspection_id == inspection_id,
+        Inspection.company_id == user.company_id,
+    ).first()
     if not item:
         raise HTTPException(status_code=404, detail="Planlı baxış tapılmadı")
-    db.delete(item); db.commit()
+    db.delete(item)
+    db.commit()
     return None

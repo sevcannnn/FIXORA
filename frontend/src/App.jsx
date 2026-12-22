@@ -197,6 +197,52 @@ function statusToApi(status) {
   return "active";
 }
 
+function QrMatrix({ equipment }) {
+  const [qrImage, setQrImage] = useState("");
+  const [qrError, setQrError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setQrImage("");
+    setQrError("");
+
+    const code = String(equipment?.code || "").trim();
+    if (!code || code.startsWith("EQ-")) {
+      setQrError("Bu avadanlıq üçün QR kod mövcud deyil.");
+      return () => { active = false; };
+    }
+
+    // QR kod cari sayt ünvanını saxlayır. Telefonda Tailscale aktiv olduqda
+    // window.location.origin Tailscale IP ünvanı olacaq.
+    const targetUrl = `${window.location.origin}/equipment/qr/${encodeURIComponent(code)}`;
+
+    QRCode.toDataURL(targetUrl, {
+      width: 240,
+      margin: 2,
+      errorCorrectionLevel: "H",
+    })
+      .then((dataUrl) => {
+        if (active) setQrImage(dataUrl);
+      })
+      .catch((error) => {
+        console.error("QR kod yaradılmadı:", error);
+        if (active) setQrError("QR kod yaratmaq mümkün olmadı.");
+      });
+
+    return () => { active = false; };
+  }, [equipment?.code]);
+
+  if (qrError) {
+    return <div style={{ width: 240, minHeight: 80, display: "grid", placeItems: "center", color: "#be123c", fontSize: 12, textAlign: "center", padding: 12 }}>{qrError}</div>;
+  }
+
+  if (!qrImage) {
+    return <div style={{ width: 240, height: 240, display: "grid", placeItems: "center", color: "#64748b", fontSize: 12 }}>QR kod hazırlanır...</div>;
+  }
+
+  return <img src={qrImage} alt={`${equipment?.name || "Avadanlıq"} QR kodu`} width="240" height="240" style={{ display: "block", width: 240, height: 240, objectFit: "contain" }} />;
+}
+
 function mapEquipment(row) {
   return {
     id: row.asset_id,
@@ -590,7 +636,7 @@ export default function App() {
   const selectedDayInspections = inspections.filter((item) => String(item.inspection_date).slice(0, 10) === selectedDate);
   const todayKey = localDateKey();
   const overdueInspections = inspections.filter((item) => item.status !== "Tamamlandı" && String(item.inspection_date).slice(0, 10) < todayKey);
-  const upcomingInspections = inspections.filter((item) => item.status !== "Tamamlandı" && String(item.inspection_date).slice(0, 10) >= todayKey).sort((a,b) => String(a.inspection_date).localeCompare(String(b.inspection_date))).slice(0, 5);
+  const upcomingInspections = inspections.filter((item) => item.status !== "Tamamlandı" && String(item.inspection_date).slice(0, 10) >= todayKey).sort((a, b) => String(a.inspection_date).localeCompare(String(b.inspection_date))).slice(0, 5);
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -988,7 +1034,7 @@ export default function App() {
       <div className="fx" style={{ minHeight: "100vh", padding: 30 }}>
 
 
-                <style>{CSS}</style>
+        <style>{CSS}</style>
 
         <main style={{
           maxWidth: 650,
@@ -1027,7 +1073,7 @@ export default function App() {
       <div className="fx">
 
 
-                <style>{CSS}</style>
+        <style>{CSS}</style>
 
         <div className="fx-login">
           <section className="fx-login-side">
@@ -1115,9 +1161,9 @@ export default function App() {
                       onClick={() => setShowPassword((old) => !old)}
                     >
                       {showPassword ? (
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.1-2.3 3.1M6.2 6.2C4.3 7.5 3 9.5 2.5 12c.7 1.8 2.2 3.5 4.2 4.8A10.8 10.8 0 0012 19c1.2 0 2.3-.2 3.3-.6"/></svg>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 002.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 8.5 4.5 9.5 7-.4 1-1.2 2.1-2.3 3.1M6.2 6.2C4.3 7.5 3 9.5 2.5 12c.7 1.8 2.2 3.5 4.2 4.8A10.8 10.8 0 0012 19c1.2 0 2.3-.2 3.3-.6" /></svg>
                       ) : (
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" /><circle cx="12" cy="12" r="3" /></svg>
                       )}
                     </button>
                   </div>
@@ -1155,16 +1201,16 @@ export default function App() {
   const visibleRepairRequests = isAdmin
     ? repairRequests
     : repairRequests.filter(
-        (item) =>
-          Number(item.assigned_to) ===
-          Number(user?.user_id || user?.id)
-      );
+      (item) =>
+        Number(item.assigned_to) ===
+        Number(user?.user_id || user?.id)
+    );
 
   return (
     <div className="fx">
 
 
-            <style>{CSS}</style>
+      <style>{CSS}</style>
 
       <header className="fx-nav">
         <div className="fx-nav-inner">
@@ -1433,7 +1479,7 @@ export default function App() {
                 <div className="fx-modal-foot" style={{ gridColumn: "1/-1" }}><button type="button" className="fx-btn fx-light" onClick={() => setInspectionFormOpen(false)}>Ləğv et</button><button type="submit" className="fx-btn fx-primary">Yadda saxla</button></div>
               </form>}
               <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Avadanlıq</th><th>Baxış</th><th>Dövr</th><th>Tarix</th><th>Texnik</th><th>Status</th><th>Əməliyyat</th></tr></thead><tbody>
-                {inspections.map((item) => <tr key={item.inspection_id}><td><strong>{item.equipment_name}</strong></td><td>{item.title}</td><td>{item.frequency}</td><td>{String(item.inspection_date).slice(0,10)}</td><td>{item.technician_name || "Təyin edilməyib"}</td><td><Pill status={item.status} /></td><td>{isAdmin ? <div className="fx-actions"><select className="fx-status-select" value={item.status} onChange={async (e) => { try { await updateInspection(item.inspection_id, { status: e.target.value }, token); await reloadPlanning(); } catch (error) { window.alert(error.message || "Status dəyişdirilmədi"); } }}><option>Gözləyir</option><option>İcradadır</option><option>Tamamlandı</option><option>Ləğv edildi</option></select><button className="fx-btn fx-danger" onClick={() => removeInspection(item)}>Sil</button></div> : item.status !== "Tamamlandı" ? <button className="fx-btn fx-primary" onClick={() => finishInspection(item)}>Baxışı tamamla</button> : "—"}</td></tr>)}
+                {inspections.map((item) => <tr key={item.inspection_id}><td><strong>{item.equipment_name}</strong></td><td>{item.title}</td><td>{item.frequency}</td><td>{String(item.inspection_date).slice(0, 10)}</td><td>{item.technician_name || "Təyin edilməyib"}</td><td><Pill status={item.status} /></td><td>{isAdmin ? <div className="fx-actions"><select className="fx-status-select" value={item.status} onChange={async (e) => { try { await updateInspection(item.inspection_id, { status: e.target.value }, token); await reloadPlanning(); } catch (error) { window.alert(error.message || "Status dəyişdirilmədi"); } }}><option>Gözləyir</option><option>İcradadır</option><option>Tamamlandı</option><option>Ləğv edildi</option></select><button className="fx-btn fx-danger" onClick={() => removeInspection(item)}>Sil</button></div> : item.status !== "Tamamlandı" ? <button className="fx-btn fx-primary" onClick={() => finishInspection(item)}>Baxışı tamamla</button> : "—"}</td></tr>)}
                 {!inspections.length && <tr><td colSpan="7" className="fx-empty">Hələ planlı baxış yoxdur.</td></tr>}
               </tbody></table></div>
             </section>
@@ -1498,7 +1544,7 @@ export default function App() {
           <section className="fx-card">
             <div className="fx-card-head"><h2>Planlama xəbərdarlıqları</h2></div>
             {overdueInspections.length > 0 && <div className="fx-notice" style={{ marginBottom: 10 }}>Gecikmiş baxış: {overdueInspections.length}</div>}
-            {upcomingInspections.map((item) => <div className="fx-person" key={item.inspection_id}><div><strong>{item.equipment_name}</strong><div className="fx-small">{item.title}</div></div><span className="fx-small">{String(item.inspection_date).slice(0,10)}</span></div>)}
+            {upcomingInspections.map((item) => <div className="fx-person" key={item.inspection_id}><div><strong>{item.equipment_name}</strong><div className="fx-small">{item.title}</div></div><span className="fx-small">{String(item.inspection_date).slice(0, 10)}</span></div>)}
             {!upcomingInspections.length && !overdueInspections.length && <p className="fx-small">Yaxınlaşan və ya gecikmiş baxış yoxdur.</p>}
           </section>
 
@@ -1751,7 +1797,7 @@ export default function App() {
         <div className="fx-profile-overlay" onClick={() => setSelectedProfile(null)}>
           <div className="fx-profile-drawer" onClick={(e) => e.stopPropagation()}>
             <h2>Texnik profili</h2>
-            <div className="fx-avatar" style={{ width: 58, height: 58, fontSize: 22, margin: "12px 0" }}>{(selectedProfile.full_name || "T").slice(0,1).toUpperCase()}</div>
+            <div className="fx-avatar" style={{ width: 58, height: 58, fontSize: 22, margin: "12px 0" }}>{(selectedProfile.full_name || "T").slice(0, 1).toUpperCase()}</div>
             <p><strong>{selectedProfile.full_name}</strong></p>
             <p className="fx-muted">{selectedProfile.email}</p>
             <p><Pill status="Aktiv" /> <span className="fx-small">Texnik</span></p>
