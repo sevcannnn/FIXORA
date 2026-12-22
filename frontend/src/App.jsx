@@ -89,6 +89,8 @@ button{cursor:pointer}
 .fx-modal{background:white;width:100%;max-width:470px;max-height:90vh;overflow:auto;border-radius:15px;padding:23px}
 .fx-modal h2{margin:0 0 8px;font-size:19px}
 .fx-modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.fx-profile-overlay{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;justify-content:flex-end;z-index:1000}
+.fx-profile-drawer{width:340px;max-width:100%;height:100%;background:#fff;padding:24px;overflow-y:auto;box-sizing:border-box}
 .fx-empty{text-align:center;color:#94a3b8;padding:30px!important}
 .fx-equipment-image{width:42px;height:42px;border-radius:9px;object-fit:cover;background:#e8f1f2}
 .fx-notice{padding:13px;border-radius:9px;background:#fffbeb;color:#92400e;font-size:12px;line-height:1.6}
