@@ -30,11 +30,9 @@ app.add_middleware(
 )
 
 
-# Verilənlər bazasında mövcud olmayan cədvəlləri yaradır.
 Base.metadata.create_all(bind=engine)
 
 
-# API bölmələri
 app.include_router(equipment.router)
 app.include_router(auth.router)
 app.include_router(requests.router)
