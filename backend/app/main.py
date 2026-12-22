@@ -4,9 +4,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.database import Base, engine
 from backend.app.routes import equipment, auth, requests, inspections, staff, notifications
-
-# Bütün modellərin yüklənməsi
 from backend.app import models
+from backend.app.logging_config import logger
 
 
 app = FastAPI(
@@ -14,6 +13,8 @@ app = FastAPI(
     description="Smart Equipment Maintenance Management System",
     version="1.0.0"
 )
+
+logger.info("Fixora backend started successfully")
 
 
 app.add_middleware(
@@ -44,6 +45,7 @@ app.include_router(notifications.router)
 
 @app.get("/")
 def home():
+    logger.info("Home endpoint accessed")
     return {
         "message": "Welcome to Fixora!",
         "status": "System is running"
@@ -52,4 +54,5 @@ def home():
 
 @app.get("/health")
 def health_check():
+    logger.info("Health check endpoint accessed")
     return {"status": "healthy"}
