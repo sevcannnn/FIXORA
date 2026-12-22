@@ -60,7 +60,7 @@ def mark_read(
             detail="Bildiriş tapılmadı"
         )
 
-    item.is_read = 1
+    item.is_read = True
     db.commit()
 
     return {"message": "Bildiriş oxunmuş kimi işarələndi"}

@@ -64,6 +64,7 @@ button{cursor:pointer}
 .fx-bar-track{height:125px;width:100%;max-width:36px;background:#e7eff0;border-radius:7px;display:flex;align-items:end;overflow:hidden}
 .fx-bar-fill{width:100%;background:#0f766e;border-radius:7px 7px 0 0}
 .fx-bar span{font-size:11px;color:#64748b}
+.fx-bar{position:relative}.fx-tip{display:none;position:absolute;bottom:60%;left:50%;transform:translateX(-50%);width:210px;max-height:220px;overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px #0f172a33;padding:10px;text-align:left;font-size:11px;color:#334155;z-index:20}.fx-bar:hover .fx-tip,.fx-bar:focus .fx-tip{display:block}.fx-bar:first-child .fx-tip{left:0;transform:none}.fx-bar:nth-child(7) .fx-tip{left:auto;right:0;transform:none}.fx-tip-row{border-left:4px solid;padding-left:7px;margin-bottom:8px}
 .fx-table-wrap{overflow-x:auto}
 .fx-table{border-collapse:collapse;width:100%;font-size:12px;min-width:650px}
 .fx-table th{text-align:left;color:#94a3b8;font-size:10px;padding:12px;border-bottom:1px solid #e2e8f0}
@@ -632,6 +633,12 @@ export default function App() {
     const items = inspections.filter((item) => String(item.inspection_date).slice(0, 10) === key);
     return { date, key, items, count: items.length, day: ["B.e", "Ç.a", "Ç", "C.a", "C", "Ş", "B"][index] };
   }), [weekStart, inspections]);
+  const dayColor = (x) => {
+    if (x.status === "Tamamlandı") return "#16a34a";
+    if (x.status === "Ləğv edildi") return "#94a3b8";
+    if (String(x.inspection_date).slice(0, 10) < localDateKey()) return "#e11d48";
+    return x.status === "İcradadır" ? "#2563eb" : "#f59e0b";
+  };
   const maxWeek = Math.max(1, ...weeklyDays.map((x) => x.count));
   const selectedDayInspections = inspections.filter((item) => String(item.inspection_date).slice(0, 10) === selectedDate);
   const todayKey = localDateKey();
@@ -1014,7 +1021,17 @@ export default function App() {
 
   async function copyCode(code) {
     try {
-      await navigator.clipboard.writeText(code);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = code;
+        document.body.appendChild(area);
+        area.select();
+        const ok = document.execCommand("copy");
+        area.remove();
+        if (!ok) throw new Error("copy failed");
+      }
       setCopiedCode(code);
 
       setTimeout(() => {
@@ -1024,6 +1041,24 @@ export default function App() {
       console.error(error);
       window.alert("QR kodu kopyalamaq mümkün olmadı.");
     }
+  }
+
+  function printQr(item) {
+    const image = document.querySelector(".fx-qr-box img");
+    if (!image) return;
+    const win = window.open("", "_blank", "width=420,height=520");
+    if (!win) return window.alert("Brauzer yeni pəncərəni blokladı.");
+    const doc = win.document;
+    doc.title = "QR kod";
+    doc.body.style.cssText = "text-align:center;font-family:sans-serif";
+    const name = doc.createElement("h2");
+    name.textContent = item.name;
+    const place = doc.createElement("p");
+    place.textContent = item.location || "";
+    const img = doc.createElement("img");
+    img.onload = () => { win.focus(); win.print(); };
+    img.src = image.src;
+    doc.body.append(name, place, img);
   }
 
   // QR səhifəsi login tələb etmədən göstərilir.
@@ -1315,10 +1350,15 @@ export default function App() {
                 </div>
                 <div className="fx-bars">
                   {weeklyDays.map((day) => (
-                    <button type="button" className="fx-bar" key={day.key} title={day.items.length ? day.items.map((x) => `${x.equipment_name}: ${x.title}`).join("\n") : "Bu gün üçün planlı baxış yoxdur"} onClick={() => setSelectedDate(day.key)} style={{ border: selectedDate === day.key ? "1px solid #0f766e" : 0, background: selectedDate === day.key ? "#f0fdfa" : "transparent", cursor: "pointer" }}>
+                    <button type="button" className="fx-bar" key={day.key} onClick={() => setSelectedDate(day.key)} style={{ border: selectedDate === day.key ? "1px solid #0f766e" : 0, background: selectedDate === day.key ? "#f0fdfa" : "transparent", cursor: "pointer" }}>
                       <span>{day.count}</span>
-                      <div className="fx-bar-track"><div className="fx-bar-fill" style={{ height: `${day.count / maxWeek * 100}%` }} /></div>
+                      <div className="fx-bar-track"><div className="fx-bar-fill" style={{ height: `${day.count / maxWeek * 100}%`, display: "flex", flexDirection: "column" }}>{day.items.map((x) => <div key={x.inspection_id} style={{ flex: 1, background: dayColor(x) }} />)}</div></div>
                       <span>{day.day}</span>
+                      <div className="fx-tip">
+                        <strong>{day.date.toLocaleDateString("az-AZ")}</strong>
+                        {!day.items.length && <div>Bu gün üçün planlı baxış yoxdur.</div>}
+                        {day.items.map((x) => <div className="fx-tip-row" key={x.inspection_id} style={{ borderColor: dayColor(x), marginTop: 8 }}><strong>{x.equipment_name}</strong><div>{x.title}</div><div style={{ color: dayColor(x) }}>{x.status}</div><div>{x.technician_name || "Texnik təyin edilməyib"}</div>{x.notes && <div>Qeyd: {x.notes}</div>}</div>)}
+                      </div>
                       <span className="fx-small">{day.date.getDate()}</span>
                     </button>
                   ))}
@@ -1479,7 +1519,7 @@ export default function App() {
                 <div className="fx-modal-foot" style={{ gridColumn: "1/-1" }}><button type="button" className="fx-btn fx-light" onClick={() => setInspectionFormOpen(false)}>Ləğv et</button><button type="submit" className="fx-btn fx-primary">Yadda saxla</button></div>
               </form>}
               <div className="fx-table-wrap"><table className="fx-table"><thead><tr><th>Avadanlıq</th><th>Baxış</th><th>Dövr</th><th>Tarix</th><th>Texnik</th><th>Status</th><th>Əməliyyat</th></tr></thead><tbody>
-                {inspections.map((item) => <tr key={item.inspection_id}><td><strong>{item.equipment_name}</strong></td><td>{item.title}</td><td>{item.frequency}</td><td>{String(item.inspection_date).slice(0, 10)}</td><td>{item.technician_name || "Təyin edilməyib"}</td><td><Pill status={item.status} /></td><td>{isAdmin ? <div className="fx-actions"><select className="fx-status-select" value={item.status} onChange={async (e) => { try { await updateInspection(item.inspection_id, { status: e.target.value }, token); await reloadPlanning(); } catch (error) { window.alert(error.message || "Status dəyişdirilmədi"); } }}><option>Gözləyir</option><option>İcradadır</option><option>Tamamlandı</option><option>Ləğv edildi</option></select><button className="fx-btn fx-danger" onClick={() => removeInspection(item)}>Sil</button></div> : item.status !== "Tamamlandı" ? <button className="fx-btn fx-primary" onClick={() => finishInspection(item)}>Baxışı tamamla</button> : "—"}</td></tr>)}
+                {inspections.filter((item, i, all) => { const done = (x) => ["Tamamlandı", "Ləğv edildi"].includes(x.status); return done(item) || all.findIndex((x) => !done(x) && x.asset_id === item.asset_id && x.title === item.title && x.frequency === item.frequency && x.technician_id === item.technician_id) === i; }).map((item) => <tr key={item.inspection_id}><td><strong>{item.equipment_name}</strong></td><td>{item.title}</td><td>{item.frequency}</td><td>{String(item.inspection_date).slice(0, 10)}</td><td>{item.technician_name || "Təyin edilməyib"}</td><td><Pill status={item.status} /></td><td>{isAdmin ? <div className="fx-actions"><select className="fx-status-select" value={item.status} onChange={async (e) => { const status = e.target.value; setInspections((old) => old.map((x) => x.inspection_id === item.inspection_id ? { ...x, status } : x)); try { await updateInspection(item.inspection_id, { status }, token); await reloadPlanning(); } catch (error) { window.alert(error.message || "Status dəyişdirilmədi"); await reloadPlanning(); } }}><option>Gözləyir</option><option>İcradadır</option><option>Tamamlandı</option><option>Ləğv edildi</option></select><button className="fx-btn fx-danger" onClick={() => removeInspection(item)}>Sil</button></div> : item.status !== "Tamamlandı" ? <button className="fx-btn fx-primary" onClick={() => finishInspection(item)}>Baxışı tamamla</button> : "—"}</td></tr>)}
                 {!inspections.length && <tr><td colSpan="7" className="fx-empty">Hələ planlı baxış yoxdur.</td></tr>}
               </tbody></table></div>
             </section>
@@ -1807,28 +1847,32 @@ export default function App() {
       )}
 
       {qrItem && (
-        <div className="fx2-backdrop" onClick={() => setQrItem(null)}>
-          <div className="fx2-modal" onClick={(e) => e.stopPropagation()}>
-            <h2 className="fx2-card-title">{qrItem.name}</h2>
-            <p className="fx2-card-sub">{qrItem.location}</p>
+        <div className="fx-backdrop" onClick={() => setQrItem(null)}>
+          <div className="fx-modal" onClick={(e) => e.stopPropagation()}>
+            <h2 className="fx-card-title">{qrItem.name}</h2>
+            <p className="fx-card-sub">{qrItem.location}</p>
 
-            <div className="fx2-qr-box">
+            <div className="fx-qr-box" style={{ display: "grid", justifyItems: "center", gap: 8 }}>
               <QrMatrix equipment={qrItem} />
-              <span className="fx2-code">{qrItem.code}</span>
+              <span className="fx-code">{qrItem.code}</span>
             </div>
 
-            <div className="fx2-modal-foot">
+            <div className="fx-modal-foot">
               <button
                 type="button"
-                className="fx2-btn fx2-btn-ghost"
+                className="fx-btn fx-light"
                 onClick={() => copyCode(qrItem.code)}
               >
                 {copiedCode === qrItem.code ? "Kopyalandı" : "Kodu kopyala"}
               </button>
 
+              <button type="button" className="fx-btn fx-light" onClick={() => printQr(qrItem)}>
+                Çap et
+              </button>
+
               <button
                 type="button"
-                className="fx2-btn fx2-btn-primary"
+                className="fx-btn fx-primary"
                 onClick={() => setQrItem(null)}
               >
                 Bağla

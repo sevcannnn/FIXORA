@@ -8,6 +8,7 @@ from sqlalchemy import (
     String,
     Text,
     Integer,
+    Boolean,
     UniqueConstraint,
     text,
 )
@@ -191,5 +192,5 @@ class Notification(Base):
     user_id = Column(BigInteger, ForeignKey("users.user_id"), nullable=False, index=True)
     title = Column(String(180), nullable=False)
     message = Column(Text, nullable=False)
-    is_read = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    is_read = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     created_at = Column(DateTime, server_default=func.now())

@@ -21,10 +21,10 @@ def admin_only(user: User):
 
 
 def serialize(item: Inspection, db: Session):
-    asset = db.query(Equipment).filter(Equipment.asset_id == item.asset_id).first()
-    tech = db.query(User).filter(User.user_id == item.technician_id).first() if item.technician_id else None
+    asset = db.get(Equipment, item.asset_id)
+    tech = db.get(User, item.technician_id) if item.technician_id else None
     return {
-        "inspection_id": item.inspection_id,
+       "inspection_id": str(item.inspection_id),
         "company_id": item.company_id,
         "asset_id": item.asset_id,
         "equipment_name": asset.asset_name if asset else "Naməlum avadanlıq",
@@ -47,6 +47,8 @@ def list_inspections(db: Session = Depends(get_db), user: User = Depends(get_cur
         query = query.filter(Inspection.technician_id == user.user_id)
     elif user.role != "admin":
         raise HTTPException(status_code=403, detail="Giriş icazəniz yoxdur")
+    assets = db.query(Equipment).filter(Equipment.company_id == user.company_id).all()
+    users = db.query(User).filter(User.company_id == user.company_id).all()
     return [serialize(item, db) for item in query.order_by(Inspection.inspection_date.asc()).all()]
 
 
